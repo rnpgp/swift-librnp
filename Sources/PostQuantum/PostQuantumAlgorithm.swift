@@ -3,12 +3,19 @@
 //  PostQuantum
 //
 //  Catalog of the post-quantum algorithms exposed by librnp, verified
-//  against `Sources/CRnp/rnp/rnp.h:4122–4135`. The string values match
-//  what `rnp_op_generate_set` and the key algorithm fields expect.
+//  against librnp at the ref pinned in `Vendor/SOURCES.md`:
+//  `include/repgp/repgp_def.h` for the code points (`PGP_PKA_*`) and
+//  `include/rnp/rnp.h` for the names (`RNP_ALGNAME_*`). The string values
+//  match what `rnp_op_generate_set` and the key algorithm fields expect.
 //
 //  librnp exposes only classical+PQ hybrids (not PQ-only KEM); this
 //  module mirrors that policy: there is no pure-PQ encryption algorithm
 //  in the catalog, only pure-PQ signature algorithms (SLH-DSA).
+//
+//  The code points are the IETF draft values librnp 0.19.0 writes. They
+//  are unrelated to the experimental numbers librnp 0.18.x used, which
+//  occupied 105 to 119; post-quantum keys made by 0.18.x therefore cannot
+//  be read by 0.19.0 and have to be generated again.
 //
 
 import Foundation
@@ -19,10 +26,31 @@ public enum PostQuantumKEMAlgorithm: String, CaseIterable, Sendable {
     /// Recommended default. The same hybrid TLS uses (X25519 + ML-KEM-768).
     case mlKem768X25519 = "ML-KEM-768+X25519"
     case mlKem1024X448 = "ML-KEM-1024+X448"
-    case mlKem768P256 = "ML-KEM-768+ECDH-P256"
-    case mlKem1024P384 = "ML-KEM-1024+ECDH-P384"
-    case mlKem768BP256 = "ML-KEM-768+ECDH-BP256"
-    case mlKem1024BP384 = "ML-KEM-1024+ECDH-BP384"
+    case mlKem768P384 = "ML-KEM-768+ECDH-P384"
+    case mlKem1024P521 = "ML-KEM-1024+ECDH-P521"
+    case mlKem768BP384 = "ML-KEM-768+ECDH-BP384"
+    case mlKem1024BP512 = "ML-KEM-1024+ECDH-BP512"
+
+    /// OpenPGP public-key algorithm number (`PGP_PKA_KYBER*` in
+    /// `include/repgp/repgp_def.h`).
+    public var codePoint: UInt8 {
+        switch self {
+        case .mlKem768X25519: return 35
+        case .mlKem1024X448: return 36
+        case .mlKem768P384: return 37
+        case .mlKem1024P521: return 38
+        case .mlKem768BP384: return 39
+        case .mlKem1024BP512: return 40
+        }
+    }
+
+    /// NIST security strength of the ML-KEM half, in bits.
+    public var securityStrength: Int {
+        switch self {
+        case .mlKem768X25519, .mlKem768P384, .mlKem768BP384: return 128
+        case .mlKem1024X448, .mlKem1024P521, .mlKem1024BP512: return 256
+        }
+    }
 }
 
 /// Hybrid post-quantum signature algorithms exposed by librnp. Each pairs
@@ -31,18 +59,124 @@ public enum PostQuantumSigningAlgorithm: String, CaseIterable, Sendable {
     /// Recommended default for new keys.
     case mlDsa65Ed25519 = "ML-DSA-65+ED25519"
     case mlDsa87Ed448 = "ML-DSA-87+ED448"
-    case mlDsa65P256 = "ML-DSA-65+ECDSA-P256"
-    case mlDsa87P384 = "ML-DSA-87+ECDSA-P384"
-    case mlDsa65BP256 = "ML-DSA-65+ECDSA-BP256"
-    case mlDsa87BP384 = "ML-DSA-87+ECDSA-BP384"
+    case mlDsa65P384 = "ML-DSA-65+ECDSA-P384"
+    case mlDsa87P521 = "ML-DSA-87+ECDSA-P521"
+    case mlDsa65BP384 = "ML-DSA-65+ECDSA-BP384"
+    case mlDsa87BP512 = "ML-DSA-87+ECDSA-BP512"
+
+    /// OpenPGP public-key algorithm number (`PGP_PKA_DILITHIUM*` in
+    /// `include/repgp/repgp_def.h`).
+    public var codePoint: UInt8 {
+        switch self {
+        case .mlDsa65Ed25519: return 30
+        case .mlDsa87Ed448: return 31
+        case .mlDsa65P384: return 41
+        case .mlDsa87P521: return 42
+        case .mlDsa65BP384: return 43
+        case .mlDsa87BP512: return 44
+        }
+    }
+
+    /// NIST security strength of the ML-DSA half, in bits.
+    public var securityStrength: Int {
+        switch self {
+        case .mlDsa65Ed25519, .mlDsa65P384, .mlDsa65BP384: return 128
+        case .mlDsa87Ed448, .mlDsa87P521, .mlDsa87BP512: return 192
+        }
+    }
 }
 
-/// Conservative hash-based PQ signature algorithms (no lattice
-/// assumptions). Very large signatures; suitable for users who want to
-/// hedge against lattice-based breaks.
+/// Conservative hash-based PQ signature algorithms (SLH-DSA, FIPS 205; no
+/// lattice assumptions). Very large signatures; suitable for users who want
+/// to hedge against lattice-based breaks. librnp 0.19.0 ships the three
+/// SHAKE parameter sets; the SHA2 sets that 0.18.1 announced are gone.
 public enum PostQuantumConservativeSigningAlgorithm: String, CaseIterable, Sendable {
-    case slhDsaSha2 = "SLH-DSA-SHA2"
-    case slhDsaShake = "SLH-DSA-SHAKE"
+    /// Fast signing and verification, with the largest signatures.
+    case slhDsaShake128f = "SLH-DSA-SHAKE-128f"
+    /// Slower than 128f, with distinctly smaller signatures. Recommended
+    /// conservative default.
+    case slhDsaShake128s = "SLH-DSA-SHAKE-128s"
+    /// NIST level 5; the largest security margin and the slowest set.
+    case slhDsaShake256s = "SLH-DSA-SHAKE-256s"
+
+    /// OpenPGP public-key algorithm number (`PGP_PKA_SPHINCSPLUS_SHAKE_*`
+    /// in `include/repgp/repgp_def.h`).
+    public var codePoint: UInt8 {
+        switch self {
+        case .slhDsaShake128s: return 32
+        case .slhDsaShake128f: return 33
+        case .slhDsaShake256s: return 34
+        }
+    }
+
+    /// NIST security strength, in bits.
+    public var securityStrength: Int {
+        switch self {
+        case .slhDsaShake128f, .slhDsaShake128s: return 128
+        case .slhDsaShake256s: return 256
+        }
+    }
+}
+
+/// Every post-quantum public-key algorithm librnp exposes, keyed by name.
+/// Use this to turn a string reported by librnp (for example the result of
+/// `rnp_supported_features`) into a catalog entry.
+public enum PostQuantumAlgorithm: Hashable, CaseIterable, Sendable {
+    case kem(PostQuantumKEMAlgorithm)
+    case signing(PostQuantumSigningAlgorithm)
+    case conservativeSigning(PostQuantumConservativeSigningAlgorithm)
+
+    public static var allCases: [PostQuantumAlgorithm] {
+        PostQuantumKEMAlgorithm.allCases.map { .kem($0) }
+            + PostQuantumSigningAlgorithm.allCases.map { .signing($0) }
+            + PostQuantumConservativeSigningAlgorithm.allCases.map { .conservativeSigning($0) }
+    }
+
+    /// The librnp algorithm string, as used in key-generation JSON and
+    /// reported by `rnp_key_get_alg`.
+    public var name: String {
+        switch self {
+        case .kem(let alg): return alg.rawValue
+        case .signing(let alg): return alg.rawValue
+        case .conservativeSigning(let alg): return alg.rawValue
+        }
+    }
+
+    /// OpenPGP public-key algorithm number.
+    public var codePoint: UInt8 {
+        switch self {
+        case .kem(let alg): return alg.codePoint
+        case .signing(let alg): return alg.codePoint
+        case .conservativeSigning(let alg): return alg.codePoint
+        }
+    }
+
+    /// NIST security strength in bits.
+    public var securityStrength: Int {
+        switch self {
+        case .kem(let alg): return alg.securityStrength
+        case .signing(let alg): return alg.securityStrength
+        case .conservativeSigning(let alg): return alg.securityStrength
+        }
+    }
+
+    /// True for the algorithms that can encrypt, which are the ML-KEM
+    /// hybrids. librnp does not expose a PQ-only KEM.
+    public var canEncrypt: Bool {
+        if case .kem = self { return true }
+        return false
+    }
+
+    /// True for the algorithms that can sign: the ML-DSA hybrids and the
+    /// SLH-DSA sets.
+    public var canSign: Bool {
+        !canEncrypt
+    }
+
+    /// Looks an algorithm up by its librnp name.
+    public static func named(_ name: String) -> PostQuantumAlgorithm? {
+        allCases.first { $0.name == name }
+    }
 }
 
 /// Top-level policy: what class of cryptographic algorithm the engine
@@ -60,7 +194,7 @@ public enum PostQuantumPolicy: String, CaseIterable, Sendable {
     /// long-term confidentiality.
     case hybrid
 
-    /// PQ-only signatures (`SLH-DSA-SHA2`) with classical encryption
+    /// PQ-only signatures (`SLH-DSA-SHAKE-128s`) with classical encryption
     /// subkeys. Signatures are PQ-secure; encryption is classical-only
     /// because librnp does not expose a PQ-only KEM. For users who
     /// distrust lattice-based cryptography.
@@ -86,7 +220,7 @@ public extension PostQuantumPolicy {
     var conservativeSigningAlgorithm: PostQuantumConservativeSigningAlgorithm? {
         switch self {
         case .classical, .hybrid: return nil
-        case .conservative: return .slhDsaSha2
+        case .conservative: return .slhDsaShake128s
         }
     }
 

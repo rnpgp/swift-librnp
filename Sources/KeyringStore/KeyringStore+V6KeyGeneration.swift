@@ -33,7 +33,7 @@ public extension KeyringStore {
             case .ecdsa: primaryAlgo = "ECDSA"
             case .ed25519: primaryAlgo = "EDDSA"
             case .hybridPQ: primaryAlgo = "ML-DSA-65+ED25519"
-            case .conservativePQ: primaryAlgo = "SLH-DSA-SHA2"
+            case .conservativePQ: primaryAlgo = "SLH-DSA-SHAKE-128s"
             }
             let key = try rnp.generatePrimaryKey(
                 algorithm: primaryAlgo,
