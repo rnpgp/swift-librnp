@@ -15,6 +15,7 @@
 
 import XCTest
 @testable import MailSecurityEngine
+import PostQuantum
 
 final class PQHybridKeygenInteropTests: XCTestCase {
 
@@ -90,23 +91,36 @@ final class PQHybridKeygenInteropTests: XCTestCase {
         }
     }
 
-    /// Verifies that the PQ algorithm catalog matches what librnp actually
-    /// exports — a static check against the vendored rnp.h constants.
+    /// Verifies that the PQ algorithm catalog matches what librnp 0.19.0
+    /// exposes — a static check against the vendored rnp.h constants and
+    /// the catalog in the PostQuantum module.
     func testPQAlgorithmCatalogIsComplete() {
         let kemAlgorithms = Set([
             "ML-KEM-768+X25519", "ML-KEM-1024+X448",
-            "ML-KEM-768+ECDH-P256", "ML-KEM-1024+ECDH-P384",
-            "ML-KEM-768+ECDH-BP256", "ML-KEM-1024+ECDH-BP384",
+            "ML-KEM-768+ECDH-P384", "ML-KEM-1024+ECDH-P521",
+            "ML-KEM-768+ECDH-BP384", "ML-KEM-1024+ECDH-BP512",
         ])
         let signingAlgorithms = Set([
             "ML-DSA-65+ED25519", "ML-DSA-87+ED448",
-            "ML-DSA-65+ECDSA-P256", "ML-DSA-87+ECDSA-P384",
-            "ML-DSA-65+ECDSA-BP256", "ML-DSA-87+ECDSA-BP384",
+            "ML-DSA-65+ECDSA-P384", "ML-DSA-87+ECDSA-P521",
+            "ML-DSA-65+ECDSA-BP384", "ML-DSA-87+ECDSA-BP512",
         ])
-        // These are the exact strings from rnp.h:4122-4133.
-        let rnpHeaderAlgorithms = kemAlgorithms.union(signingAlgorithms)
-        // The PostQuantum module catalogs these; verify the engine-layer
-        // KeyAlgorithm cases map to the right strings.
-        XCTAssertFalse(rnpHeaderAlgorithms.isEmpty)
+        let conservativeAlgorithms = Set([
+            "SLH-DSA-SHAKE-128f", "SLH-DSA-SHAKE-128s", "SLH-DSA-SHAKE-256s",
+        ])
+        // The PostQuantum module is the authoritative catalog; the sets
+        // above are the strings from rnp.h (RNP_ALGNAME_*).
+        XCTAssertEqual(
+            Set(PostQuantumKEMAlgorithm.allCases.map(\.rawValue)),
+            kemAlgorithms
+        )
+        XCTAssertEqual(
+            Set(PostQuantumSigningAlgorithm.allCases.map(\.rawValue)),
+            signingAlgorithms
+        )
+        XCTAssertEqual(
+            Set(PostQuantumConservativeSigningAlgorithm.allCases.map(\.rawValue)),
+            conservativeAlgorithms
+        )
     }
 }
