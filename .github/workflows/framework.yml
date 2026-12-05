@@ -15,7 +15,8 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  RNP_REF: v0.18.1
+  # rnpgp/rnp main commit this package tracks; the release tag replaces it.
+  RNP_REF: db6ec5ae32de2de551dfb512f8c18e4d5eb7603e
 
 jobs:
   build-framework:
@@ -27,13 +28,11 @@ jobs:
     - name: Drop untrusted preinstalled taps
       run: brew untap aws/tap 2>/dev/null || true
 
-    - name: Install OpenSSL + cmake
-      run: brew install openssl@3 json-c cmake pkg-config
+    - name: Install cmake
+      run: brew install cmake pkg-config
 
     - name: Build RNPFramework.xcframework
       run: ./scripts/build-rnp-framework.sh
-      env:
-        OPENSSL_PREFIX: $(brew --prefix openssl@3)
 
     - name: Inspect xcframework
       run: |

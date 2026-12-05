@@ -28,9 +28,9 @@
 #define RNP_VERSION_PATCH 1
 
 #define RNP_VERSION_STRING "0.18.1"
-#define RNP_VERSION_STRING_FULL "0.18.1+git20260719.7465708"
+#define RNP_VERSION_STRING_FULL "0.18.1"
 
-#define RNP_VERSION_COMMIT_TIMESTAMP 1784431671
+#define RNP_VERSION_COMMIT_TIMESTAMP 0
 
 // using a 32-bit version with 10 bits per component
 #define RNP_VERSION_COMPONENT_MASK 0x3ff
@@ -52,14 +52,15 @@ static_assert(RNP_VERSION_MAJOR <= RNP_VERSION_COMPONENT_MASK &&
 
 /* Crypto backend as it was used during the build */
 #define RNP_BACKEND "botan"
-#define RNP_BACKEND_VERSION "3.10.0"
+#define RNP_BACKEND_VERSION "3.14.1"
 
 /* Enabled RNP features: will be appended by CMake */
 #define RNP_HAS_AEAD 1
 #define RNP_HAS_AEAD_EAX 1
+#define RNP_HAS_AEAD_GCM 1
 #define RNP_HAS_AEAD_OCB 1
 #define RNP_HAS_BLOWFISH 1
-#define RNP_HAS_BRAINPOOL 1
+#define RNP_HAS_BRAINPOOL 0
 #define RNP_HAS_CAST5 1
 #define RNP_HAS_IDEA 1
 #define RNP_HAS_RIPEMD160 1
