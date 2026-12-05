@@ -2,10 +2,21 @@
 # scripts/build-rnp-framework.sh
 set -euo pipefail
 
-RNP_REF="${RNP_REF:-v0.18.1}"
-BOTAN_VERSION="${BOTAN_VERSION:-3.10.0}"
-JSONC_TAG="${JSONC_TAG:-json-c-0.18-20240915}"
+# librnp sources. The default is the rnpgp/rnp main commit this package
+# currently tracks; a release tag (v0.19.0) replaces it at release time.
+RNP_REF="${RNP_REF:-db6ec5ae32de2de551dfb512f8c18e4d5eb7603e}"
+# Version string written into Info.plist and the pkg-config file. Derived
+# from the built librnp when left empty, so a commit ref does not leak a
+# 40-hex string into CFBundleShortVersionString.
+RNP_VERSION="${RNP_VERSION:-}"
+BOTAN_VERSION="${BOTAN_VERSION:-3.14.1}"
+# sexpp commit the pinned librnp ref expects (the gitlink of
+# src/libsexpp in the librnp tree).
 SEXPP_REF="${SEXPP_REF:-c641a2f36520bab783657a58650d9fda548b9dec}"
+# Space-separated slice list. The default is the universal framework;
+# "arm64" alone builds a single slice for a local check.
+ARCHS="${ARCHS:-arm64 x86_64}"
+BUILD_JOBS="${BUILD_JOBS:-$(sysctl -n hw.ncpu)}"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
@@ -17,13 +28,58 @@ USE_PREFIX="${USE_PREFIX:-}"                  # optional fast path: local prefix
 mkdir -p "${WORK_DIR}"
 mkdir -p "${REPO_ROOT}/Vendor/pkgconfig"
 
+# Resolve both to physical paths. `xcodebuild -create-xcframework` compares
+# the framework binary's path against the framework's own path, and on
+# macOS /tmp is a symlink to /private/tmp, so a symlinked work directory
+# makes the two disagree and the command fails.
+WORK_DIR="$(cd "${WORK_DIR}" && pwd -P)"
+mkdir -p "${OUT_DIR}"
+OUT_DIR="$(cd "${OUT_DIR}" && pwd -P)"
+
+if [[ -z "${ARCHS// /}" ]]; then
+    echo "ARCHS must name at least one slice, e.g. ARCHS=arm64" >&2
+    exit 1
+fi
+
+# Fill RNP_VERSION from the rnp_ver.h CMake generates into an install
+# prefix. Only used when the caller did not pass RNP_VERSION.
+rnp_version_from_headers() {
+    local headers="$1"
+    if [[ -n "${RNP_VERSION}" ]]; then
+        return
+    fi
+    local ver_h="${headers}/rnp/rnp_ver.h"
+    if [[ -f "${ver_h}" ]]; then
+        local derived
+        derived="$(sed -n 's/^#define RNP_VERSION_STRING "\(.*\)"$/\1/p' "${ver_h}" | head -n1)"
+        if [[ -n "${derived}" ]]; then
+            RNP_VERSION="${derived}"
+            return
+        fi
+    fi
+    RNP_VERSION="${RNP_REF#v}"
+}
+
+# Botan module list for a minimized build: the list librnp maintains for
+# its own Botan builds (ci/botan3-pqc-modules), which already carries the
+# post-quantum modules (ml_kem, ml_dsa, slh_dsa_*) the composites need.
+botan_modules() {
+    local rnp_src="$1"
+    local module_file="${BOTAN_MODULES_FILE:-${rnp_src}/ci/botan3-pqc-modules}"
+    if [[ -f "${module_file}" ]]; then
+        tr '\n' ',' < "${module_file}" | sed 's/,*$//'
+    else
+        echo ""
+    fi
+}
+
 # ------------------------------------------------------------------
 # Fast path: assemble a framework from a local prefix (dev only).
 # Expected layout:
 #   <prefix>/include/rnp/*.h   (public + generated headers)
 #   <prefix>/lib/librnp.a      (static rnp)
 #   <prefix>/src/libsexpp/libsexpp.a  (or lib/libsexpp.a)
-# plus homebrew static libs for botan + json-c.
+# plus a static Botan library.
 # ------------------------------------------------------------------
 if [[ -n "${USE_PREFIX}" ]]; then
     echo "Using local prefix: ${USE_PREFIX}"
@@ -35,15 +91,16 @@ if [[ -n "${USE_PREFIX}" ]]; then
         SEXPP_A="${PREFIX}/lib/libsexpp.a"
     fi
     BOTAN_A="${BOTAN_A:-/opt/homebrew/opt/botan/lib/libbotan-3.a}"
-    JSONC_A="${JSONC_A:-/opt/homebrew/opt/json-c/lib/libjson-c.a}"
 
-    for f in "${RNP_A}" "${SEXPP_A}" "${BOTAN_A}" "${JSONC_A}"; do
+    for f in "${RNP_A}" "${SEXPP_A}" "${BOTAN_A}"; do
         [[ -f "${f}" ]] || { echo "Missing static lib: ${f}" >&2; exit 1; }
     done
     [[ -d "${HEADERS_DIR}/rnp" ]] || { echo "Missing headers: ${HEADERS_DIR}/rnp" >&2; exit 1; }
 
-    ARCHS="$(lipo -info "${RNP_A}" | awk '{print $NF}')"
-    echo "Detected architecture(s): ${ARCHS}"
+    rnp_version_from_headers "${HEADERS_DIR}"
+
+    DETECTED_ARCHS="$(lipo -info "${RNP_A}" | awk '{print $NF}')"
+    echo "Detected architecture(s): ${DETECTED_ARCHS}"
 
     BUILD_DIR="${WORK_DIR}/fast"
     rm -rf "${BUILD_DIR}"
@@ -102,7 +159,7 @@ EOF
     <key>CFBundlePackageType</key>
     <string>FMWK</string>
     <key>CFBundleShortVersionString</key>
-    <string>${RNP_REF#v}</string>
+    <string>${RNP_VERSION}</string>
     <key>CFBundleVersion</key>
     <string>1</string>
 </dict>
@@ -110,10 +167,10 @@ EOF
 EOF
 
     clang -dynamiclib \
-        -arch "${ARCHS}" \
+        -arch "${DETECTED_ARCHS}" \
         -mmacosx-version-min=12.0 \
         -o "${VERSIONS}/RNPFramework" \
-        -Wl,-all_load "${RNP_A}" "${SEXPP_A}" "${BOTAN_A}" "${JSONC_A}" \
+        -Wl,-all_load "${RNP_A}" "${SEXPP_A}" "${BOTAN_A}" \
         -lz -lbz2 -lc++ \
         -Wl,-dead_strip \
         -Wl,-exported_symbols_list,"${SYMS}" \
@@ -137,16 +194,17 @@ EOF
     # Generate pkg-config file pointing at the concrete slice.
     SLICE_DIR="$(find "${OUT_DIR}" -maxdepth 2 -name 'RNPFramework.framework' | head -n1)"
     FRAMEWORK_DIR="$(dirname "${SLICE_DIR}")"
+    SLICE_NAME="$(basename "${FRAMEWORK_DIR}")"
     cat > "${REPO_ROOT}/Vendor/pkgconfig/librnp.pc" <<EOF
-prefix=\${pcfiledir}/../RNPFramework.xcframework/macos-arm64_x86_64/RNPFramework.framework
+prefix=\${pcfiledir}/../RNPFramework.xcframework/${SLICE_NAME}/RNPFramework.framework
 exec_prefix=\${prefix}
 libdir=\${prefix}
 includedir=\${prefix}/Headers
 
 Name: rnp
 Description: RNPFramework vendored for RnpMail
-Version: ${RNP_REF#v}
-Libs: -F\${pcfiledir}/../RNPFramework.xcframework/macos-arm64_x86_64 -framework RNPFramework
+Version: ${RNP_VERSION}
+Libs: -F\${pcfiledir}/../RNPFramework.xcframework/${SLICE_NAME} -framework RNPFramework
 Cflags: -I\${includedir}
 EOF
 
@@ -183,38 +241,37 @@ download() {
 
 RNP_TARBALL="${SRC_DIR}/rnp-${RNP_REF}.tar.gz"
 BOTAN_TARBALL="${SRC_DIR}/Botan-${BOTAN_VERSION}.tar.gz"
-JSONC_TARBALL="${SRC_DIR}/${JSONC_TAG}.tar.gz"
 
 HASH_DIR="${SCRIPT_DIR}"
 mkdir -p "${HASH_DIR}"
 
-download "https://github.com/rnpgp/rnp/archive/refs/tags/${RNP_REF}.tar.gz" "${RNP_TARBALL}"
+# GitHub's archive endpoint accepts a tag and a commit SHA alike, so the
+# same URL shape serves the pinned commit and the release tag.
+download "https://github.com/rnpgp/rnp/archive/${RNP_REF}.tar.gz" "${RNP_TARBALL}"
 download "https://github.com/randombit/botan/archive/refs/tags/${BOTAN_VERSION}.tar.gz" "${BOTAN_TARBALL}"
-download "https://github.com/json-c/json-c/archive/refs/tags/${JSONC_TAG}.tar.gz" "${JSONC_TARBALL}"
 
 # Verify or record pinned hashes. If a hash file already exists, the tarball
 # must match it; otherwise compute the hash from the downloaded tarball.
 for pair in "rnp-${RNP_REF}.tar.gz:${HASH_DIR}/rnp-${RNP_REF}.sha256" \
-            "Botan-${BOTAN_VERSION}.tar.gz:${HASH_DIR}/Botan-${BOTAN_VERSION}.sha256" \
-            "${JSONC_TAG}.tar.gz:${HASH_DIR}/${JSONC_TAG}.sha256"; do
+            "Botan-${BOTAN_VERSION}.tar.gz:${HASH_DIR}/Botan-${BOTAN_VERSION}.sha256"; do
     file="${SRC_DIR}/${pair%%:*}"
     hashfile="${pair##*:}"
     if [[ -f "${hashfile}" ]]; then
         require_hash "${file}" "${hashfile}"
     else
         echo "Recording hash: ${hashfile}"
-        shasum -a 256 "${file}" > "${hashfile}"
+        # Record only the basename, so the pinned files are not tied to the
+        # path of the work directory that happened to download them.
+        (cd "$(dirname "${file}")" && shasum -a 256 "$(basename "${file}")") > "${hashfile}"
     fi
 done
 
 # Extract
 RNP_SRC="${SRC_DIR}/rnp-${RNP_REF#v}"
 BOTAN_SRC="${SRC_DIR}/botan-${BOTAN_VERSION}"
-JSONC_SRC="${SRC_DIR}/json-c-${JSONC_TAG}"
-rm -rf "${RNP_SRC}" "${BOTAN_SRC}" "${JSONC_SRC}"
+rm -rf "${RNP_SRC}" "${BOTAN_SRC}"
 tar -xzf "${RNP_TARBALL}" -C "${SRC_DIR}"
 tar -xzf "${BOTAN_TARBALL}" -C "${SRC_DIR}"
-tar -xzf "${JSONC_TARBALL}" -C "${SRC_DIR}"
 
 # sexpp submodule (full clone so an arbitrary commit ref is reachable)
 rm -rf "${RNP_SRC}/src/libsexpp"
@@ -229,6 +286,14 @@ rm -f "${RNP_SRC}/src/lib/CMakeLists.txt.bak"
 
 INSTALL_PREFIX="${WORK_DIR}/install"
 mkdir -p "${INSTALL_PREFIX}"
+
+# Botan module list, resolved once from the unpacked librnp sources.
+BOTAN_MODULES="$(botan_modules "${RNP_SRC}")"
+if [[ -n "${BOTAN_MODULES}" ]]; then
+    echo "Botan modules (from librnp ci/botan3-pqc-modules): ${BOTAN_MODULES}"
+else
+    echo "No librnp Botan module list found; building the full Botan module set"
+fi
 
 # Build Botan static for each arch
 build_botan() {
@@ -272,6 +337,14 @@ EOF
 
     # Avoid picking up Homebrew LDFLAGS/CPPFLAGS/CXXFLAGS that would leak
     # into the static lib or select the wrong architecture.
+    # module_flags stays a single space-separated word list (the module
+    # names are comma-joined) so it expands to nothing when unset, which
+    # keeps the empty case safe under `set -u` on bash 3.2.
+    local module_flags=""
+    if [[ -n "${BOTAN_MODULES}" ]]; then
+        module_flags="--minimized-build --enable-modules=${BOTAN_MODULES}"
+    fi
+    # shellcheck disable=SC2086
     env -u LDFLAGS -u CPPFLAGS -u CXXFLAGS \
     python3 "${BOTAN_SRC}/configure.py" \
         --prefix="${prefix}" \
@@ -284,33 +357,11 @@ EOF
         --cc-bin="${cc_bin}" \
         --with-build-dir="${build}" \
         --cxxflags="${extra_cxxflags}" \
-        --ldflags="${extra_ldflags}"
-    make -C "${build}" -j"$(sysctl -n hw.ncpu)"
+        --ldflags="${extra_ldflags}" \
+        ${module_flags}
+    make -C "${build}" -j"${BUILD_JOBS}"
     make -C "${build}" install
 }
-
-# Build json-c static for each arch
-build_jsonc() {
-    local arch="$1"
-    local build="${JSONC_SRC}/build-${arch}"
-    local prefix="${INSTALL_PREFIX}/jsonc-${arch}"
-    if [[ -f "${prefix}/lib/libjson-c.a" ]]; then
-        echo "json-c ${arch} already built; skipping"
-        return
-    fi
-    rm -rf "${build}" "${prefix}"
-    cmake -S "${JSONC_SRC}" -B "${build}" \
-        -DCMAKE_INSTALL_PREFIX="${prefix}" \
-        -DCMAKE_OSX_ARCHITECTURES="${arch}" \
-        -DCMAKE_OSX_DEPLOYMENT_TARGET=12.0 \
-        -DBUILD_SHARED_LIBS=OFF \
-        -DBUILD_TESTING=OFF \
-        -DCMAKE_POLICY_VERSION_MINIMUM=3.5
-    cmake --build "${build}" -j"$(sysctl -n hw.ncpu)"
-    cmake --install "${build}"
-}
-
-# Build rnp static for each arch
 build_rnp() {
     local arch="$1"
     local build="${RNP_SRC}/build-${arch}"
@@ -329,41 +380,46 @@ build_rnp() {
         -DCRYPTO_BACKEND=botan3 \
         -DBUILD_SHARED_LIBS=OFF \
         -DBUILD_TESTING=OFF \
-        -DCMAKE_PREFIX_PATH="${INSTALL_PREFIX}/botan-${arch};${INSTALL_PREFIX}/jsonc-${arch}"
-    cmake --build "${build}" -j"$(sysctl -n hw.ncpu)"
+        -DENABLE_PQC=On \
+        -DENABLE_CRYPTO_REFRESH=On \
+        -DCMAKE_PREFIX_PATH="${INSTALL_PREFIX}/botan-${arch}"
+    cmake --build "${build}" -j"${BUILD_JOBS}"
     cmake --install "${build}"
+    # Keep the configure outcome with the install prefix: the source tree,
+    # and with it the build directory, is wiped on the next run, but the
+    # feature check at the end of the script has to survive that.
+    cp "${build}/CMakeCache.txt" "${prefix}/rnp-build-cache.txt"
 }
 
-build_botan arm64
-build_jsonc arm64
-build_rnp arm64
-
-build_botan x86_64
-build_jsonc x86_64
-build_rnp x86_64
+for arch in ${ARCHS}; do
+    build_botan "${arch}"
+    build_rnp "${arch}"
+done
 
 # Combine per-arch static libs into fat libs
 FAT_DIR="${WORK_DIR}/fat"
 mkdir -p "${FAT_DIR}"
-lipo -create \
-    "${INSTALL_PREFIX}/rnp-arm64/lib/librnp.a" \
-    "${INSTALL_PREFIX}/rnp-x86_64/lib/librnp.a" \
-    -output "${FAT_DIR}/librnp.a"
-lipo -create \
-    "${INSTALL_PREFIX}/rnp-arm64/lib/libsexpp.a" \
-    "${INSTALL_PREFIX}/rnp-x86_64/lib/libsexpp.a" \
-    -output "${FAT_DIR}/libsexpp.a"
-lipo -create \
-    "${INSTALL_PREFIX}/botan-arm64/lib/libbotan-3.a" \
-    "${INSTALL_PREFIX}/botan-x86_64/lib/libbotan-3.a" \
-    -output "${FAT_DIR}/libbotan-3.a"
-lipo -create \
-    "${INSTALL_PREFIX}/jsonc-arm64/lib/libjson-c.a" \
-    "${INSTALL_PREFIX}/jsonc-x86_64/lib/libjson-c.a" \
-    -output "${FAT_DIR}/libjson-c.a"
 
-# Use arm64 headers (same content for both archs)
-HEADERS_DIR="${INSTALL_PREFIX}/rnp-arm64/include"
+# Collect one input per requested slice, then lipo them together. With a
+# single slice lipo -create still produces a usable thin archive.
+make_fat() {
+    local librel="$1" output="$2"
+    local inputs=()
+    for arch in ${ARCHS}; do
+        local one="${INSTALL_PREFIX}/${librel//ARCH/${arch}}"
+        [[ -f "${one}" ]] || { echo "Missing static lib: ${one}" >&2; exit 1; }
+        inputs+=("${one}")
+    done
+    lipo -create "${inputs[@]}" -output "${FAT_DIR}/${output}"
+}
+
+make_fat "rnp-ARCH/lib/librnp.a" "librnp.a"
+make_fat "rnp-ARCH/lib/libsexpp.a" "libsexpp.a"
+make_fat "botan-ARCH/lib/libbotan-3.a" "libbotan-3.a"
+
+# Use the first slice's headers (same content for every arch)
+HEADERS_DIR="${INSTALL_PREFIX}/rnp-$(echo ${ARCHS} | awk '{print $1}')/include"
+rnp_version_from_headers "${HEADERS_DIR}"
 
 # Build universal framework using the same logic as the fast path,
 # but with -arch arm64 -arch x86_64.
@@ -373,7 +429,7 @@ mkdir -p "${BUILD_DIR}"
 
 SYMS="${BUILD_DIR}/exported_symbols"
 # rnp ships a wildcard symbol list: export every _rnp_* symbol and nothing else.
-# This keeps Botan/json-c/sexpp internals private while exposing the public FFI.
+# This keeps Botan/sexpp internals private while exposing the public FFI.
 cp "${RNP_SRC}/src/lib/librnp.symbols" "${SYMS}"
 if [[ ! -s "${SYMS}" ]]; then
     echo "Could not locate rnp symbol list; falling back to all symbols" >&2
@@ -425,22 +481,27 @@ cat > "${VERSIONS}/Resources/Info.plist" <<EOF
     <key>CFBundlePackageType</key>
     <string>FMWK</string>
     <key>CFBundleShortVersionString</key>
-    <string>${RNP_REF#v}</string>
+    <string>${RNP_VERSION}</string>
     <key>CFBundleVersion</key>
     <string>1</string>
 </dict>
 </plist>
 EOF
 
+# One -arch flag per requested slice.
+ARCH_FLAGS=""
+for arch in ${ARCHS}; do
+    ARCH_FLAGS="${ARCH_FLAGS} -arch ${arch}"
+done
+# shellcheck disable=SC2086
 clang -dynamiclib \
-    -arch arm64 -arch x86_64 \
+    ${ARCH_FLAGS} \
     -mmacosx-version-min=12.0 \
     -o "${VERSIONS}/RNPFramework" \
     -Wl,-all_load \
         "${FAT_DIR}/librnp.a" \
         "${FAT_DIR}/libsexpp.a" \
         "${FAT_DIR}/libbotan-3.a" \
-        "${FAT_DIR}/libjson-c.a" \
     -lz -lbz2 -lc++ \
     -Wl,-dead_strip \
     -Wl,-exported_symbols_list,"${SYMS}" \
@@ -463,16 +524,17 @@ xcodebuild -create-xcframework -framework "${FW_DIR}" -output "${OUT_DIR}"
 
 SLICE_DIR="$(find "${OUT_DIR}" -maxdepth 2 -name 'RNPFramework.framework' | head -n1)"
 FRAMEWORK_DIR="$(dirname "${SLICE_DIR}")"
+SLICE_NAME="$(basename "${FRAMEWORK_DIR}")"
 cat > "${REPO_ROOT}/Vendor/pkgconfig/librnp.pc" <<EOF
-prefix=\${pcfiledir}/../RNPFramework.xcframework/macos-arm64_x86_64/RNPFramework.framework
+prefix=\${pcfiledir}/../RNPFramework.xcframework/${SLICE_NAME}/RNPFramework.framework
 exec_prefix=\${prefix}
 libdir=\${prefix}
 includedir=\${prefix}/Headers
 
 Name: rnp
 Description: RNPFramework vendored for RnpMail
-Version: ${RNP_REF#v}
-Libs: -F\${pcfiledir}/../RNPFramework.xcframework/macos-arm64_x86_64 -framework RNPFramework
+Version: ${RNP_VERSION}
+Libs: -F\${pcfiledir}/../RNPFramework.xcframework/${SLICE_NAME} -framework RNPFramework
 Cflags: -I\${includedir}
 EOF
 
@@ -484,3 +546,35 @@ if ! nm -g "${SLICE_DIR}/RNPFramework" 2>/dev/null | grep "T _rnp_ffi_create" >/
     echo "ERROR: framework does not appear to export rnp symbols" >&2
     exit 1
 fi
+
+# Smoke-test: the post-quantum composites must be compiled in. ENABLE_PQC
+# and ENABLE_CRYPTO_REFRESH are passed on purpose; librnp silently turns
+# them off again when the Botan build lacks the FIPS 203/204/205 modules,
+# which would ship a framework without the algorithms the catalog
+# advertises. The CMake cache records the outcome, so assert on it.
+for arch in ${ARCHS}; do
+    cache="${INSTALL_PREFIX}/rnp-${arch}/rnp-build-cache.txt"
+    if [[ ! -f "${cache}" ]]; then
+        echo "ERROR: no CMake cache recorded for librnp ${arch}" >&2
+        exit 1
+    fi
+    for opt in ENABLE_PQC ENABLE_CRYPTO_REFRESH; do
+        # The cache stores these as STRING, so the value keeps the spelling
+        # CMake was given ("On") rather than a normalized "ON".
+        value="$(sed -n "s/^${opt}:[A-Z]*=\(.*\)$/\1/p" "${cache}" | head -n1)"
+        lowered="$(printf '%s' "${value}" | tr '[:upper:]' '[:lower:]')"
+        case "${lowered}" in
+            on|true|yes|1) ;;
+            *)
+                echo "ERROR: librnp ${arch} was configured with ${opt}=${value:-unset};" \
+                     "the Botan build is missing the post-quantum modules" >&2
+                exit 1
+                ;;
+        esac
+    done
+done
+if ! nm -g "${SLICE_DIR}/RNPFramework" 2>/dev/null | grep -q "T _rnp_supports_feature"; then
+    echo "ERROR: framework does not export rnp_supports_feature" >&2
+    exit 1
+fi
+echo "librnp ${RNP_VERSION} (ref ${RNP_REF}) with slices: ${ARCHS}"
