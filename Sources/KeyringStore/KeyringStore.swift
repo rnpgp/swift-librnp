@@ -33,7 +33,7 @@ public enum KeyAlgorithm: String, CaseIterable {
     /// ML-KEM-768+X25519 encryption subkey. Larger keys; maximum
     /// long-term confidentiality.
     case hybridPQ = "HybridPQ"
-    /// Conservative post-quantum: SLH-DSA-SHA2 primary (hash-based, no
+    /// Conservative post-quantum: SLH-DSA-SHAKE-128s primary (hash-based, no
     /// lattice assumptions) with classical ECDH-Curve25519 encryption
     /// subkey. Very large signatures.
     case conservativePQ = "ConservativePQ"

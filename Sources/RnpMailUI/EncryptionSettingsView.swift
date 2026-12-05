@@ -80,7 +80,7 @@ public enum PQPolicyChoice: String, CaseIterable, Sendable {
         switch self {
         case .classical: return "Classical (Ed25519, RSA, ECDSA)"
         case .hybrid: return "Hybrid PQ (ML-DSA-65+ED25519 / ML-KEM-768+X25519)"
-        case .conservative: return "Conservative (SLH-DSA-SHA2; classical encryption)"
+        case .conservative: return "Conservative (SLH-DSA-SHAKE-128s; classical encryption)"
         }
     }
 }
