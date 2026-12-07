@@ -27,12 +27,18 @@ final class RnpTests: XCTestCase {
 
     func testVersionString() throws {
         XCTAssertFalse(Rnp.versionString.isEmpty)
-        // Both supported librnp builds (release v0.18.1 and rnp main)
-        // report 0.18.1.
-        XCTAssertTrue(
-            Rnp.versionString.hasPrefix("0.18"),
-            "unexpected librnp version: \(Rnp.versionString)"
-        )
+        // The vendored framework is librnp 0.19.0; a pkg-config build may
+        // be newer. Do not accept the 0.18.x line the package used to ship.
+        let components = Rnp.versionString
+            .split(separator: ".")
+            .compactMap { Int($0.prefix(while: \.isNumber)) }
+        XCTAssertGreaterThanOrEqual(components.count, 2)
+        if components.count >= 2 {
+            XCTAssertTrue(
+                components[0] > 0 || components[1] >= 19,
+                "unexpected librnp version: \(Rnp.versionString)"
+            )
+        }
         XCTAssertFalse(Rnp.versionStringFull.isEmpty)
     }
 
@@ -112,6 +118,24 @@ final class RnpTests: XCTestCase {
         var tampered = message
         tampered[0] ^= 0xFF
         XCTAssertThrowsError(try rnp.verifyDetached(signature: signature, data: tampered))
+    }
+
+    /// `outputLimit` reaches `rnp_op_verify_set_output_limit`, added in
+    /// librnp 0.19.0. A generous limit leaves a normal verification intact;
+    /// the limit is enforced against decompressed data, not the payload.
+    func testVerifyWithOutputLimit() throws {
+        let rnp = try makeRnpWithRSAKey()
+        let key = try rnp.requireKey(Self.userid)
+        let signed = try rnp.sign(message, with: key)
+
+        XCTAssertEqual(try rnp.verify(signed, outputLimit: 1024 * 1024), message)
+        XCTAssertNoThrow(
+            try rnp.verifyDetached(
+                signature: try rnp.signDetached(message, with: key),
+                data: message,
+                outputLimit: 1024 * 1024
+            )
+        )
     }
 
     // MARK: - Key export / import

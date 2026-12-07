@@ -501,6 +501,18 @@ public final class Rnp {
         case none
         /// AEAD-OCB (RFC 7253). Recommended modern default.
         case ocb
+        /// AEAD-GCM (NIST SP 800-38D, OpenPGP algorithm 3). Available
+        /// since librnp 0.19.0; useful where a peer or backend lacks OCB.
+        case gcm
+
+        /// Algorithm name accepted by `rnp_op_encrypt_set_aead`.
+        var algorithmName: String? {
+            switch self {
+            case .none: return nil
+            case .ocb: return "OCB"
+            case .gcm: return "GCM"
+            }
+        }
     }
 
     /// PKESK version choice. v3 is the legacy visible-recipient form;
@@ -538,8 +550,8 @@ public final class Rnp {
                 try rnpCheck(rnp_op_encrypt_set_cipher(op, cipher), operation: "encrypt set cipher")
                 try rnpCheck(rnp_op_encrypt_set_hash(op, hash), operation: "encrypt set hash")
                 try rnpCheck(rnp_op_encrypt_set_armor(op, armored), operation: "encrypt set armor")
-                if case .ocb = aead {
-                    try rnpCheck(rnp_op_encrypt_set_aead(op, "OCB"), operation: "encrypt set aead")
+                if let aeadName = aead.algorithmName {
+                    try rnpCheck(rnp_op_encrypt_set_aead(op, aeadName), operation: "encrypt set aead")
                 }
                 if pkeskVersion == .v6, let fn = ExperimentalSymbolTable.enablePKESKv6 {
                     try rnpCheck(fn(op), operation: "encrypt enable pkesk v6")
@@ -578,8 +590,8 @@ public final class Rnp {
                 try rnpCheck(rnp_op_encrypt_set_cipher(op, cipher), operation: "encrypt symmetric set cipher")
                 try rnpCheck(rnp_op_encrypt_set_hash(op, hash), operation: "encrypt symmetric set hash")
                 try rnpCheck(rnp_op_encrypt_set_armor(op, armored), operation: "encrypt symmetric set armor")
-                if case .ocb = aead {
-                    try rnpCheck(rnp_op_encrypt_set_aead(op, "OCB"), operation: "encrypt symmetric set aead")
+                if let aeadName = aead.algorithmName {
+                    try rnpCheck(rnp_op_encrypt_set_aead(op, aeadName), operation: "encrypt symmetric set aead")
                 }
                 try rnpCheck(rnp_op_encrypt_execute(op), operation: "encrypt symmetric execute")
                 return try output.readData()
@@ -714,15 +726,21 @@ public final class Rnp {
 
     /// Verifies data carrying an embedded signature.
     ///
+    /// - Parameters:
+    ///   - signedMessage: the signed OpenPGP data.
+    ///   - outputLimit: maximum number of decompressed bytes to accept,
+    ///     or `nil` for no limit. Wraps `rnp_op_verify_set_output_limit`,
+    ///     which librnp 0.19.0 added to stop a decompression bomb.
     /// - Returns: the verified payload.
     /// - Throws: `RnpError.ffiFailed` when the signature is invalid.
     @discardableResult
-    public func verify(_ signedMessage: Data) throws -> Data {
+    public func verify(_ signedMessage: Data, outputLimit: UInt64? = nil) throws -> Data {
         let output = try MemoryOutput()
         return try withMemoryInput(signedMessage, operation: "verify") { input in
             var handle: rnp_op_verify_t?
             try rnpCheck(rnp_op_verify_create(&handle, ffi, input, output.handle), operation: "verify create")
             return try withRnpOp(handle, destroy: rnp_op_verify_destroy, operation: "verify") { op in
+                try applyVerifyOutputLimit(outputLimit, to: op, name: "verify")
                 try rnpCheck(rnp_op_verify_execute(op), operation: "verify execute")
                 return try output.readData()
             }
@@ -731,8 +749,17 @@ public final class Rnp {
 
     /// Verifies a detached signature against the original data.
     ///
+    /// - Parameters:
+    ///   - signature: the detached signature data.
+    ///   - data: the data the signature covers.
+    ///   - outputLimit: maximum number of decompressed bytes to accept,
+    ///     or `nil` for no limit (`rnp_op_verify_set_output_limit`).
     /// - Throws: `RnpError.ffiFailed` when the signature is invalid.
-    public func verifyDetached(signature: Data, data: Data) throws {
+    public func verifyDetached(
+        signature: Data,
+        data: Data,
+        outputLimit: UInt64? = nil
+    ) throws {
         try withMemoryInput(data, operation: "verify detached") { dataInput in
             try withMemoryInput(signature, operation: "verify detached") { signatureInput in
                 var handle: rnp_op_verify_t?
@@ -741,6 +768,7 @@ public final class Rnp {
                     operation: "verify detached create"
                 )
                 try withRnpOp(handle, destroy: rnp_op_verify_destroy, operation: "verify detached") { op in
+                    try applyVerifyOutputLimit(outputLimit, to: op, name: "verify detached")
                     try rnpCheck(rnp_op_verify_execute(op), operation: "verify detached execute")
                 }
             }
