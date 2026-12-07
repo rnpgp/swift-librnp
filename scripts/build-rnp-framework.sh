@@ -3,12 +3,22 @@
 set -euo pipefail
 
 # librnp sources. The default is the rnpgp/rnp main commit this package
-# currently tracks; a release tag (v0.19.0) replaces it at release time.
-RNP_REF="${RNP_REF:-db6ec5ae32de2de551dfb512f8c18e4d5eb7603e}"
-# Version string written into Info.plist and the pkg-config file. Derived
-# from the built librnp when left empty, so a commit ref does not leak a
-# 40-hex string into CFBundleShortVersionString.
-RNP_VERSION="${RNP_VERSION:-}"
+# currently tracks; changing this one line to v0.19.0-rc.1 (and then the
+# final v0.19.0 tag) moves the framework to the release.
+RNP_REF="${RNP_REF:-e0583b6b07e82a76c5e7daa0e6d09f108f676e3f}"
+# Version string written into Info.plist, the pkg-config file and the
+# rnp_ver.h CMake generates. A release tag derives it from the tag; a commit
+# pin states the target version here, because the rnpgp/rnp main commit this
+# package tracks still carries version.txt 0.18.1 until the release process
+# bumps it together with the tag.
+RNP_VERSION_EXPLICIT="${RNP_VERSION:-}"
+if [[ -z "${RNP_VERSION_EXPLICIT}" ]]; then
+    if [[ "${RNP_REF}" =~ ^v[0-9] ]]; then
+        RNP_VERSION="${RNP_REF#v}"
+    else
+        RNP_VERSION="0.19.0"
+    fi
+fi
 BOTAN_VERSION="${BOTAN_VERSION:-3.14.1}"
 # sexpp commit the pinned librnp ref expects (the gitlink of
 # src/libsexpp in the librnp tree).
@@ -42,10 +52,11 @@ if [[ -z "${ARCHS// /}" ]]; then
 fi
 
 # Fill RNP_VERSION from the rnp_ver.h CMake generates into an install
-# prefix. Only used when the caller did not pass RNP_VERSION.
+# prefix. Only used when the caller did not pass RNP_VERSION explicitly;
+# the derived default is only a placeholder for the commit pin.
 rnp_version_from_headers() {
     local headers="$1"
-    if [[ -n "${RNP_VERSION}" ]]; then
+    if [[ -n "${RNP_VERSION_EXPLICIT:-}" ]]; then
         return
     fi
     local ver_h="${headers}/rnp/rnp_ver.h"
@@ -61,15 +72,23 @@ rnp_version_from_headers() {
 }
 
 # Botan module list for a minimized build: the list librnp maintains for
-# its own Botan builds (ci/botan3-pqc-modules), which already carries the
-# post-quantum modules (ml_kem, ml_dsa, slh_dsa_*) the composites need.
+# its own Botan builds (ci/botan3-pqc-modules), plus the Brainpool curves.
+# librnp's list is curated for the RFC 9980 set and stops at the NIST and
+# SM2 curves, but the catalog also carries the draft-ietf-openpgp-nist-bp-comp
+# composites (ML-KEM+ECDH-BP384, ML-KEM+ECDH-BP512, ML-DSA+ECDSA-BP384,
+# ML-DSA+ECDSA-BP512), which need the Brainpool modules. Without them
+# librnp configures ENABLE_BRAINPOOL=Off and those four composites are
+# unusable in the framework the catalog advertises.
 botan_modules() {
     local rnp_src="$1"
     local module_file="${BOTAN_MODULES_FILE:-${rnp_src}/ci/botan3-pqc-modules}"
+    local extra_modules="pcurves_brainpool256r1,pcurves_brainpool384r1,pcurves_brainpool512r1"
     if [[ -f "${module_file}" ]]; then
-        tr '\n' ',' < "${module_file}" | sed 's/,*$//'
+        local base
+        base="$(tr '\n' ',' < "${module_file}" | sed 's/,*$//')"
+        echo "${base},${extra_modules}"
     else
-        echo ""
+        echo "${extra_modules}"
     fi
 }
 
@@ -218,6 +237,11 @@ fi
 # universal arm64+x86_64 static libraries, combines into one dylib.
 # ------------------------------------------------------------------
 SRC_DIR="${WORK_DIR}/src"
+# librnp and sexpp derive their version strings with git describe. The
+# extracted tree has no .git, and without a ceiling git walks up out of the
+# work directory into the swift-librnp checkout, whose tag and commit are
+# not librnp's and would leak into RNP_VERSION_STRING_FULL.
+export GIT_CEILING_DIRECTORIES="${SRC_DIR}"
 mkdir -p "${SRC_DIR}"
 
 # Download helpers
@@ -272,6 +296,15 @@ BOTAN_SRC="${SRC_DIR}/botan-${BOTAN_VERSION}"
 rm -rf "${RNP_SRC}" "${BOTAN_SRC}"
 tar -xzf "${RNP_TARBALL}" -C "${SRC_DIR}"
 tar -xzf "${BOTAN_TARBALL}" -C "${SRC_DIR}"
+
+# A GitHub archive carries no git metadata, so librnp falls back to its
+# version.txt. Main still says 0.18.1 until the release bumps it with the
+# tag; a commit pin therefore states the target version explicitly. A
+# release tag ships the matching version.txt and is left untouched.
+if [[ ! "${RNP_REF}" =~ ^v[0-9] ]]; then
+    printf '%s\n' "${RNP_VERSION}" > "${RNP_SRC}/version.txt"
+    echo "Set librnp version.txt to ${RNP_VERSION} for commit ref ${RNP_REF}"
+fi
 
 # sexpp submodule (full clone so an arbitrary commit ref is reachable)
 rm -rf "${RNP_SRC}/src/libsexpp"
@@ -541,8 +574,14 @@ EOF
 echo "Wrote ${OUT_DIR}"
 echo "Wrote ${REPO_ROOT}/Vendor/pkgconfig/librnp.pc"
 
-# Smoke-test: the framework must export at least a few public rnp symbols.
-if ! nm -g "${SLICE_DIR}/RNPFramework" 2>/dev/null | grep "T _rnp_ffi_create" >/dev/null 2>&1; then
+# Smoke-test: the framework must export the public rnp symbols. Dump the
+# symbol table once: piping nm into grep -q under pipefail turns the early
+# exit of grep into SIGPIPE for nm, which reports a false negative for
+# symbols near the end of the table.
+FRAMEWORK_SYMS="${BUILD_DIR}/framework-symbols"
+nm -g "${SLICE_DIR}/RNPFramework" > "${FRAMEWORK_SYMS}" 2>/dev/null || true
+
+if ! grep -q "T _rnp_ffi_create" "${FRAMEWORK_SYMS}"; then
     echo "ERROR: framework does not appear to export rnp symbols" >&2
     exit 1
 fi
@@ -558,7 +597,7 @@ for arch in ${ARCHS}; do
         echo "ERROR: no CMake cache recorded for librnp ${arch}" >&2
         exit 1
     fi
-    for opt in ENABLE_PQC ENABLE_CRYPTO_REFRESH; do
+    for opt in ENABLE_PQC ENABLE_CRYPTO_REFRESH ENABLE_BRAINPOOL; do
         # The cache stores these as STRING, so the value keeps the spelling
         # CMake was given ("On") rather than a normalized "ON".
         value="$(sed -n "s/^${opt}:[A-Z]*=\(.*\)$/\1/p" "${cache}" | head -n1)"
@@ -573,8 +612,20 @@ for arch in ${ARCHS}; do
         esac
     done
 done
-if ! nm -g "${SLICE_DIR}/RNPFramework" 2>/dev/null | grep -q "T _rnp_supports_feature"; then
+if ! grep -q "T _rnp_supports_feature" "${FRAMEWORK_SYMS}"; then
     echo "ERROR: framework does not export rnp_supports_feature" >&2
     exit 1
 fi
+# Smoke-test: the C API added in librnp 0.19.0 must be present. The vendored
+# rnp.h declares these; if a future librnp drops one, the package's own
+# declarations would be a lie.
+for sym in _rnp_backup_archive_create _rnp_backup_archive_load \
+           _rnp_entropy_encode_human_readable _rnp_entropy_decode_human_readable \
+           _rnp_entropy_encoding_validate _rnp_op_verify_set_output_limit \
+           _rnp_signature_subpacket_count; do
+    if ! grep -q "T ${sym}\$" "${FRAMEWORK_SYMS}"; then
+        echo "ERROR: framework does not export ${sym#_}" >&2
+        exit 1
+    fi
+done
 echo "librnp ${RNP_VERSION} (ref ${RNP_REF}) with slices: ${ARCHS}"

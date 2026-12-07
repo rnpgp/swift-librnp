@@ -16,7 +16,7 @@ concurrency:
 
 env:
   # rnpgp/rnp main commit this package tracks; the release tag replaces it.
-  RNP_REF: db6ec5ae32de2de551dfb512f8c18e4d5eb7603e
+  RNP_REF: e0583b6b07e82a76c5e7daa0e6d09f108f676e3f
 
 jobs:
   build-framework:
@@ -71,3 +71,22 @@ jobs:
           -F Vendor/RNPFramework.xcframework/macos-arm64_x86_64 \
           /tmp/framework-test/main.swift
         test -f /tmp/framework-test/libtest.dylib && echo "OK: framework importable"
+
+    - name: Package the xcframework
+      run: |
+        set -e
+        # -y preserves the framework's symlinks; ditto would follow them.
+        # Zip from Vendor/ so the archive root is RNPFramework.xcframework/,
+        # which is what the binary target expects.
+        rm -f RNPFramework.xcframework.zip
+        (cd Vendor && zip -y -r ../RNPFramework.xcframework.zip RNPFramework.xcframework)
+        shasum -a 256 RNPFramework.xcframework.zip | tee RNPFramework.xcframework.zip.sha256
+
+    - name: Upload build artifact
+      uses: actions/upload-artifact@v4
+      with:
+        name: RNPFramework.xcframework
+        path: |
+          RNPFramework.xcframework.zip
+          RNPFramework.xcframework.zip.sha256
+        if-no-files-found: error
