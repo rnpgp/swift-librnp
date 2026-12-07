@@ -74,16 +74,24 @@ extension Rnp {
     /// Verifies data carrying an embedded signature, returning per-signature
     /// details instead of just failing on the first invalid signature.
     ///
+    /// - Parameters:
+    ///   - signedMessage: the signed OpenPGP data.
+    ///   - outputLimit: maximum number of decompressed bytes to accept,
+    ///     or `nil` for no limit (`rnp_op_verify_set_output_limit`).
     /// - Throws: `RnpError.ffiFailed` when the input could not be processed
     ///   at all (e.g. it is not OpenPGP data). An *invalid signature* is
     ///   reported via `RnpVerification.signatures`, not thrown.
     @discardableResult
-    public func verifyDetailed(_ signedMessage: Data) throws -> RnpVerification {
+    public func verifyDetailed(
+        _ signedMessage: Data,
+        outputLimit: UInt64? = nil
+    ) throws -> RnpVerification {
         let output = try MemoryOutput()
         return try withMemoryInput(signedMessage, operation: "verify") { input in
             var handle: rnp_op_verify_t?
             try rnpCheck(rnp_op_verify_create(&handle, ffi, input, output.handle), operation: "verify create")
             return try withRnpOp(handle, destroy: rnp_op_verify_destroy, operation: "verify") { op in
+                try applyVerifyOutputLimit(outputLimit, to: op, name: "verify")
                 let status = rnp_op_verify_execute(op)
                 let signatures = collectSignatures(operation: op)
                 guard status == rnpStatusSuccess || !signatures.isEmpty else {
@@ -105,10 +113,19 @@ extension Rnp {
     /// Verifies a detached signature against the original data, returning
     /// per-signature details. The result's `payload` is always `nil`.
     ///
+    /// - Parameters:
+    ///   - signature: the detached signature data.
+    ///   - data: the data the signature covers.
+    ///   - outputLimit: maximum number of decompressed bytes to accept,
+    ///     or `nil` for no limit (`rnp_op_verify_set_output_limit`).
     /// - Throws: `RnpError.ffiFailed` when the signature could not be
     ///   processed at all; an *invalid signature* is reported via
     ///   `RnpVerification.signatures`, not thrown.
-    public func verifyDetachedDetailed(signature: Data, data: Data) throws -> RnpVerification {
+    public func verifyDetachedDetailed(
+        signature: Data,
+        data: Data,
+        outputLimit: UInt64? = nil
+    ) throws -> RnpVerification {
         try withMemoryInput(data, operation: "verify detached") { dataInput in
             try withMemoryInput(signature, operation: "verify detached") { signatureInput in
                 var handle: rnp_op_verify_t?
@@ -117,6 +134,7 @@ extension Rnp {
                     operation: "verify detached create"
                 )
                 return try withRnpOp(handle, destroy: rnp_op_verify_destroy, operation: "verify detached") { op in
+                    try applyVerifyOutputLimit(outputLimit, to: op, name: "verify detached")
                     let status = rnp_op_verify_execute(op)
                     let signatures = collectSignatures(operation: op)
                     guard status == rnpStatusSuccess || !signatures.isEmpty else {

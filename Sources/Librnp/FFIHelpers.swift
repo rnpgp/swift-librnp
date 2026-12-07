@@ -86,6 +86,26 @@ internal func withMemoryInput<T>(
     return try body(inputHandle)
 }
 
+/// Applies a verification output limit through
+/// `rnp_op_verify_set_output_limit` when the linked librnp exports it
+/// (librnp 0.19.0+). A non-`nil` limit against an older library throws
+/// rather than silently leaving the output unbounded.
+internal func applyVerifyOutputLimit(
+    _ limit: UInt64?,
+    to operation: rnp_op_verify_t,
+    name: String
+) throws {
+    guard let limit else { return }
+    guard let setLimit = ExperimentalSymbolTable.setOutputLimit else {
+        throw RnpError.ffiFailed(
+            operation: "\(name) set output limit",
+            code: rnpStatusSuccess,
+            message: "linked librnp does not export rnp_op_verify_set_output_limit (requires 0.19.0)"
+        )
+    }
+    try rnpCheck(setLimit(operation, limit), operation: "\(name) set output limit")
+}
+
 /// Scoped access to a librnp operation handle. The caller has already run
 /// `rnp_op_X_create(&handle, ...)` and checked the create status; this
 /// helper guards that the resulting handle is non-NULL, defers its

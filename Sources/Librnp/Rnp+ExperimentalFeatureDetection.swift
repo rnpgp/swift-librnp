@@ -24,6 +24,9 @@ public typealias EnablePKESKv6Fn = @convention(c) (rnp_op_encrypt_t) -> rnp_resu
 /// Function-pointer type matching `rnp_op_generate_set_v6_key`.
 public typealias SetV6KeyFn = @convention(c) (rnp_op_generate_t) -> rnp_result_t
 
+/// Function-pointer type matching `rnp_op_verify_set_output_limit`.
+public typealias SetOutputLimitFn = @convention(c) (rnp_op_verify_t, UInt64) -> rnp_result_t
+
 /// Function-pointer table populated at startup from `dlsym`. Each
 /// property is `nil` when the linked librnp does not export the symbol.
 public enum ExperimentalSymbolTable {
@@ -37,6 +40,13 @@ public enum ExperimentalSymbolTable {
     /// `RNP_EXPERIMENTAL_CRYPTO_REFRESH` enabled.
     public static let setV6Key: SetV6KeyFn? = lookup(
         "rnp_op_generate_set_v6_key"
+    )
+
+    /// `rnp_op_verify_set_output_limit` — added in librnp 0.19.0. Probed
+    /// rather than linked so the package still loads against older librnp
+    /// builds; callers get an error when they ask for a limit there.
+    public static let setOutputLimit: SetOutputLimitFn? = lookup(
+        "rnp_op_verify_set_output_limit"
     )
 
     private static func lookup<T>(_ name: String) -> T? {

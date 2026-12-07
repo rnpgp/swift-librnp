@@ -7,18 +7,10 @@
 //  encryption and decryption. The algorithm names and code points are the
 //  ones librnp 0.19.0 uses, catalogued in Sources/PostQuantum.
 //
-//  A defect in librnp at the pinned ref shapes these tests: a protected
-//  post-quantum secret key cannot be unlocked with the correct passphrase.
-//  `rnp_key_protect` succeeds and the following `rnp_key_unlock` reports
-//  RNP_ERROR_BAD_PASSWORD. It affects every PQ signature algorithm, and
-//  every ML-KEM hybrid except ML-KEM-768+X25519; classical keys are
-//  unaffected. Fourteen of the fifteen composites therefore cannot be used
-//  at all once they carry a passphrase.
-//
-//  The tests below generate their keys without a passphrase except where
-//  they deliberately cover the protected case, and
-//  `testProtectedPostQuantumKeyCannotBeUnlocked` records the defect with
-//  XCTExpectFailure so it turns into a failure the moment librnp fixes it.
+//  Two behaviours that librnp 0.18.x got wrong are asserted as working at
+//  the pinned ref: a protected post-quantum secret key unlocks with the
+//  correct passphrase, and an exported composite key imports back. The
+//  tests below keep both regressions visible.
 //
 
 import XCTest
@@ -257,15 +249,14 @@ final class PostQuantumRoundTripTests: XCTestCase {
         XCTAssertEqual(try key.subkeys.first?.algorithm, "ECDH")
     }
 
-    /// Known librnp defect at the pinned ref: protecting a post-quantum key
-    /// succeeds, but unlocking it with the correct passphrase does not. It
-    /// covers every PQ signature algorithm and every ML-KEM hybrid except
-    /// ML-KEM-768+X25519. The X25519 hybrid and classical keys are fine.
-    func testProtectedPostQuantumKeyCannotBeUnlocked() throws {
+    /// Every composite can be protected with a passphrase and unlocked
+    /// with the correct one. librnp 0.18.x could not unlock fourteen of the
+    /// fifteen composites; at the pinned ref all of them work, and this
+    /// test turns red again if that regresses.
+    func testProtectedPostQuantumKeyUnlocks() throws {
         try skipUnlessPostQuantumIsAvailable()
 
-        // The one composite that survives: a protected ML-KEM-768+X25519
-        // subkey unlocks and decrypts.
+        // ML-KEM-768+X25519: unlock the subkey and decrypt.
         let (working, workingKey) = try makeRnpWithEncryptionKey(
             signing: "ML-DSA-65+ED25519",
             encryption: "ML-KEM-768+X25519",
@@ -277,20 +268,19 @@ final class PostQuantumRoundTripTests: XCTestCase {
         let ciphertext = try working.encrypt(message, for: [workingKey])
         XCTAssertEqual(try working.decrypt(ciphertext), message)
 
-        // A classical primary unlocks too, which isolates the defect to the
-        // post-quantum secret key material.
+        // A classical primary unlocks too, isolating the check to PQ
+        // secret-key material.
         let classical = try Rnp(password: Self.password)
         try classical.generateKey(json: Rnp.ed25519KeyGenJSON(userid: Self.userid))
         let classicalKey = try classical.requireKey(Self.userid)
         XCTAssertTrue(try classicalKey.isProtected)
         XCTAssertTrue(classicalKey.unlock(password: Self.password))
 
-        // Everything else does not.
-        let broken = [
+        // The other ML-KEM hybrids.
+        for algorithm in [
             "ML-KEM-1024+X448", "ML-KEM-768+ECDH-P384", "ML-KEM-1024+ECDH-P521",
             "ML-KEM-768+ECDH-BP384", "ML-KEM-1024+ECDH-BP512",
-        ]
-        for algorithm in broken {
+        ] {
             let (rnp, key) = try makeRnpWithEncryptionKey(
                 signing: "ML-DSA-65+ED25519",
                 encryption: algorithm,
@@ -301,11 +291,10 @@ final class PostQuantumRoundTripTests: XCTestCase {
             defer { withExtendedLifetime(rnp) {} }
             let subkey = try XCTUnwrap(key.subkeys.first, algorithm)
             XCTAssertTrue(try subkey.isProtected, algorithm)
-            XCTExpectFailure("librnp cannot unlock a protected \(algorithm) subkey") {
-                XCTAssertTrue(subkey.unlock(password: Self.password), algorithm)
-            }
+            XCTAssertTrue(subkey.unlock(password: Self.password), algorithm)
         }
 
+        // The hybrid and hash-based primaries.
         for algorithm in ["ML-DSA-65+ED25519", "SLH-DSA-SHAKE-128s"] {
             let (rnp, key) = try makeRnpWithEncryptionKey(
                 signing: algorithm,
@@ -314,9 +303,7 @@ final class PostQuantumRoundTripTests: XCTestCase {
             )
             defer { withExtendedLifetime(rnp) {} }
             XCTAssertTrue(try key.isProtected, algorithm)
-            XCTExpectFailure("librnp cannot unlock a protected \(algorithm) primary") {
-                XCTAssertTrue(key.unlock(password: Self.password), algorithm)
-            }
+            XCTAssertTrue(key.unlock(password: Self.password), algorithm)
         }
     }
 
@@ -384,10 +371,9 @@ final class PostQuantumRoundTripTests: XCTestCase {
         XCTAssertEqual(try rnp.decrypt(encrypted), message)
     }
 
-    /// Exporting a composite key works, but librnp 0.19.0 cannot read its own
-    /// output back: `rnp_import_keys` reports success and imports nothing,
-    /// for the armored and the binary form alike, while the same round trip
-    /// succeeds for a classical key. Recorded with XCTExpectFailure.
+    /// Exporting and re-importing a composite key round-trips. librnp
+    /// before the pinned ref dropped the key on import; the fix is in this
+    /// ref, and this test turns red again if it regresses.
     func testExportImportRoundTripWithCompositeKey() throws {
         try skipUnlessPostQuantumIsAvailable()
 
@@ -411,12 +397,7 @@ final class PostQuantumRoundTripTests: XCTestCase {
 
         let destination = try Rnp(password: Self.password)
         try destination.importKeys(publicData)
-        XCTExpectFailure("librnp cannot import an exported composite key") {
-            do {
-                XCTAssertEqual(try destination.publicKeyCount, 2)
-            } catch {
-                XCTFail("reading the public key count threw \(error)")
-            }
-        }
+        XCTAssertEqual(try destination.publicKeyCount, 2)
+        XCTAssertEqual(try destination.secretKeyCount, 0)
     }
 }
