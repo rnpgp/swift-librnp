@@ -12,16 +12,28 @@
 //  module mirrors that policy: there is no pure-PQ encryption algorithm
 //  in the catalog, only pure-PQ signature algorithms (SLH-DSA).
 //
-//  The code points are the IETF draft values librnp 0.19.0 writes. They
-//  are unrelated to the experimental numbers librnp 0.18.x used, which
-//  occupied 105 to 119; post-quantum keys made by 0.18.x therefore cannot
-//  be read by 0.19.0 and have to be generated again.
+//  The code points are the ones librnp 0.19.0 writes. RFC 9980 assigns
+//  30 to 36 ONLY: 30 ML-DSA-65+ED25519, 31 ML-DSA-87+ED448,
+//  32/33/34 the SLH-DSA-SHAKE sets, 35 ML-KEM-768+X25519 and
+//  36 ML-KEM-1024+X448. Code points 37 to 44 belong to the Internet-Draft
+//  draft-ietf-openpgp-nist-bp-comp (ML-KEM+ECDH-P384/P521/BP384/BP512 and
+//  ML-DSA+ECDSA-P384/P521/BP384/BP512) and are NOT part of RFC 9980.
+//
+//  None of them are the experimental numbers librnp 0.18.x used, which
+//  occupied 105 to 119. librnp 0.19.0 has no mapping for the old values, so
+//  post-quantum keys made by 0.18.x cannot be read by 0.19.0 and have to be
+//  generated again; version 6 signatures that 0.18.x made over documents
+//  also fail verification in 0.19.0.
 //
 
 import Foundation
 
 /// Hybrid post-quantum key-encapsulation (encryption) algorithms exposed
 /// by librnp. Each pairs a classical KEM with ML-KEM (FIPS 203).
+///
+/// `ML-KEM-768+X25519` and `ML-KEM-1024+X448` are RFC 9980 code points 35
+/// and 36. The ECDH-P384, ECDH-P521, ECDH-BP384 and ECDH-BP512 variants are
+/// code points 37 to 40 from draft-ietf-openpgp-nist-bp-comp, not RFC 9980.
 public enum PostQuantumKEMAlgorithm: String, CaseIterable, Sendable {
     /// Recommended default. The same hybrid TLS uses (X25519 + ML-KEM-768).
     case mlKem768X25519 = "ML-KEM-768+X25519"
@@ -55,6 +67,11 @@ public enum PostQuantumKEMAlgorithm: String, CaseIterable, Sendable {
 
 /// Hybrid post-quantum signature algorithms exposed by librnp. Each pairs
 /// a classical signing algorithm with ML-DSA (FIPS 204).
+///
+/// `ML-DSA-65+ED25519` and `ML-DSA-87+ED448` are RFC 9980 code points 30
+/// and 31. The ECDSA-P384, ECDSA-P521, ECDSA-BP384 and ECDSA-BP512 variants
+/// are code points 41 to 44 from draft-ietf-openpgp-nist-bp-comp, not
+/// RFC 9980.
 public enum PostQuantumSigningAlgorithm: String, CaseIterable, Sendable {
     /// Recommended default for new keys.
     case mlDsa65Ed25519 = "ML-DSA-65+ED25519"
@@ -89,7 +106,8 @@ public enum PostQuantumSigningAlgorithm: String, CaseIterable, Sendable {
 /// Conservative hash-based PQ signature algorithms (SLH-DSA, FIPS 205; no
 /// lattice assumptions). Very large signatures; suitable for users who want
 /// to hedge against lattice-based breaks. librnp 0.19.0 ships the three
-/// SHAKE parameter sets; the SHA2 sets that 0.18.1 announced are gone.
+/// SHAKE parameter sets, RFC 9980 code points 32 to 34; the SHA2 sets that
+/// 0.18.1 announced are gone.
 public enum PostQuantumConservativeSigningAlgorithm: String, CaseIterable, Sendable {
     /// Fast signing and verification, with the largest signatures.
     case slhDsaShake128f = "SLH-DSA-SHAKE-128f"
