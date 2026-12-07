@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Version to release, e.g. 0.2.3 (with or without leading v)'
+        description: 'Version to release, e.g. 0.4.0 (with or without leading v)'
         required: true
         type: string
   push:
@@ -25,6 +25,9 @@ jobs:
     # already creating the release.
     if: github.event_name == 'workflow_dispatch' || github.actor != 'github-actions[bot]'
     runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.ver.outputs.version }}
+      tag: ${{ steps.ver.outputs.tag }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -58,7 +61,7 @@ jobs:
         run: |
           git config user.name  "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git tag -a "${{ steps.ver.outputs.tag }}" -m "swift-rnp ${{ steps.ver.outputs.tag }}"
+          git tag -a "${{ steps.ver.outputs.tag }}" -m "swift-librnp ${{ steps.ver.outputs.tag }}"
           git push origin "${{ steps.ver.outputs.tag }}"
 
       - name: Create GitHub Release
@@ -68,3 +71,62 @@ jobs:
           generate_release_notes: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  # Build the binary Package.swift fetches and attach it to the release that
+  # the job above created. This is the publishing path for
+  # RNPFramework.xcframework; Package.swift can only point at
+  # releases/download/v<version>/ once this asset exists and its checksum has
+  # been copied into the manifest.
+  framework:
+    needs: release
+    if: github.event_name == 'workflow_dispatch' || github.actor != 'github-actions[bot]'
+    runs-on: macos-15
+    steps:
+    - name: Checkout
+      uses: actions/checkout@v7
+
+    - name: Drop untrusted preinstalled taps
+      run: brew untap aws/tap 2>/dev/null || true
+
+    - name: Install build tools
+      run: brew install cmake pkg-config
+
+    - name: Build RNPFramework.xcframework
+      run: ./scripts/build-rnp-framework.sh
+
+    - name: Package the xcframework
+      run: |
+        set -e
+        # -y preserves the framework's symlinks; ditto would follow them.
+        # Zip from Vendor/ so the archive root is RNPFramework.xcframework/,
+        # which is what the binary target expects.
+        rm -f RNPFramework.xcframework.zip
+        (cd Vendor && zip -y -r ../RNPFramework.xcframework.zip RNPFramework.xcframework)
+        shasum -a 256 RNPFramework.xcframework.zip | tee RNPFramework.xcframework.zip.sha256
+
+    - name: Upload build artifact
+      uses: actions/upload-artifact@v4
+      with:
+        name: RNPFramework.xcframework-${{ needs.release.outputs.version }}
+        path: |
+          RNPFramework.xcframework.zip
+          RNPFramework.xcframework.zip.sha256
+        if-no-files-found: error
+
+    - name: Attach to the GitHub release
+      run: |
+        set -e
+        gh release upload "${{ needs.release.outputs.tag }}" \
+          RNPFramework.xcframework.zip RNPFramework.xcframework.zip.sha256 \
+          --clobber
+        {
+          echo "## RNPFramework.xcframework"
+          echo ""
+          echo '```'
+          cat RNPFramework.xcframework.zip.sha256
+          echo '```'
+          echo ""
+          echo "Pin this checksum in \`Package.swift\` for \`${{ needs.release.outputs.version }}\`."
+        } >> "$GITHUB_STEP_SUMMARY"
+      env:
+        GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

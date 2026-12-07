@@ -6,23 +6,27 @@ Built by `scripts/build-rnp-framework.sh` from:
 
 | Component | Version / Ref | SHA-256 (tarball) | License | Source |
 |---|---|---|---|---|
-| rnp | `db6ec5ae32de2de551dfb512f8c18e4d5eb7603e` | `df3c86f96bbc3df05fccfdc4d317d836802757c0704992bdb3d233a3d28265c0` | BSD-2-Clause | https://github.com/rnpgp/rnp |
+| rnp | `e0583b6b07e82a76c5e7daa0e6d09f108f676e3f` | `b3f20d9a79c00970e327bca989312f10608b6644a339ed49a0bf163f763ba359` | BSD-2-Clause | https://github.com/rnpgp/rnp |
 | Botan | 3.14.1 | `d1046b8f5b18b80197cd1d62cf66743edfc0a54ab91bf8e5d916a99212ffc5e0` | BSD-2-Clause | https://github.com/randombit/botan |
 | sexpp | `c641a2f36520bab783657a58650d9fda548b9dec` | N/A (git submodule) | BSD-2-Clause | https://github.com/rnpgp/sexpp |
 
 The rnp ref is the `rnpgp/rnp` `main` commit this package tracks. It is replaced
-by the release tag (`v0.19.0`) when the release exists, in `RNP_REF` in
-`scripts/build-rnp-framework.sh` and `.github/workflows/framework.yml`. The
-sexpp ref is the gitlink of `src/libsexpp` in the librnp tree at that commit, so
-it moves together with `RNP_REF`.
+by the release tag (`v0.19.0-rc.1`, then `v0.19.0`) when the release exists, in
+`RNP_REF` in `scripts/build-rnp-framework.sh` and
+`.github/workflows/framework.yml`. The sexpp ref is the gitlink of
+`src/libsexpp` in the librnp tree at that commit, so it moves together with
+`RNP_REF`.
 
 librnp builds with `-DENABLE_PQC=On -DENABLE_CRYPTO_REFRESH=On` and Botan with
 the module list librnp maintains for its own minimized builds
 (`ci/botan3-pqc-modules` in the librnp tree), which carries the FIPS 203, 204
-and 205 modules the composite algorithms need. The script reads that list from
-the unpacked librnp sources and asserts from the CMake cache that librnp did not
-turn either option back off, which is what happens when the Botan build lacks
-those modules.
+and 205 modules the composite algorithms need. The three `pcurves_brainpool*`
+modules are appended to that list because librnp's list stops at the NIST and
+SM2 curves, which leaves the four draft-ietf-openpgp-nist-bp-comp composites
+without their curves. The script reads the list from the unpacked librnp
+sources and asserts from the CMake cache that librnp did not turn `ENABLE_PQC`,
+`ENABLE_CRYPTO_REFRESH` or `ENABLE_BRAINPOOL` back off, which is what happens
+when the Botan build lacks those modules.
 
 json-c is no longer listed: librnp vendors nlohmann/json as a single header
 under `src/lib/nlohmann/` and does not look for json-c any more.
