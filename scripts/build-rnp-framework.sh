@@ -2,10 +2,10 @@
 # scripts/build-rnp-framework.sh
 set -euo pipefail
 
-# librnp sources. The default is the rnpgp/rnp main commit this package
-# currently tracks; changing this one line to v0.19.0-rc.1 (and then the
-# final v0.19.0 tag) moves the framework to the release.
-RNP_REF="${RNP_REF:-e0583b6b07e82a76c5e7daa0e6d09f108f676e3f}"
+# librnp sources. The default is the rnpgp/rnp release this package
+# currently tracks; changing this one line to a new tag moves the
+# framework to that release.
+RNP_REF="${RNP_REF:-v0.19.0-rc.1}"
 # Version string written into Info.plist, the pkg-config file and the
 # rnp_ver.h CMake generates. A release tag derives it from the tag; a commit
 # pin states the target version here, because the rnpgp/rnp main commit this

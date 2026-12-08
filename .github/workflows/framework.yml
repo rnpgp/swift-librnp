@@ -15,8 +15,8 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  # rnpgp/rnp main commit this package tracks; the release tag replaces it.
-  RNP_REF: e0583b6b07e82a76c5e7daa0e6d09f108f676e3f
+  # The rnpgp/rnp release this package tracks.
+  RNP_REF: v0.19.0-rc.1
 
 jobs:
   build-framework:
