@@ -6,15 +6,15 @@ Built by `scripts/build-rnp-framework.sh` from:
 
 | Component | Version / Ref | SHA-256 (tarball) | License | Source |
 |---|---|---|---|---|
-| rnp | `e0583b6b07e82a76c5e7daa0e6d09f108f676e3f` | `b3f20d9a79c00970e327bca989312f10608b6644a339ed49a0bf163f763ba359` | BSD-2-Clause | https://github.com/rnpgp/rnp |
+| rnp | `v0.19.0-rc.1` | `93502c869c2517923c4c599e9c565c54415265cd53e84ec0e179147445b49446` | BSD-2-Clause | https://github.com/rnpgp/rnp |
 | Botan | 3.14.1 | `d1046b8f5b18b80197cd1d62cf66743edfc0a54ab91bf8e5d916a99212ffc5e0` | BSD-2-Clause | https://github.com/randombit/botan |
 | sexpp | `c641a2f36520bab783657a58650d9fda548b9dec` | N/A (git submodule) | BSD-2-Clause | https://github.com/rnpgp/sexpp |
 
-The rnp ref is the `rnpgp/rnp` `main` commit this package tracks. It is replaced
-by the release tag (`v0.19.0-rc.1`, then `v0.19.0`) when the release exists, in
+The rnp ref is the `rnpgp/rnp` release this package tracks (currently
+`v0.19.0-rc.1`; it moves to `v0.19.0` when the final release exists), set in
 `RNP_REF` in `scripts/build-rnp-framework.sh` and
 `.github/workflows/framework.yml`. The sexpp ref is the gitlink of
-`src/libsexpp` in the librnp tree at that commit, so it moves together with
+`src/libsexpp` in the librnp tree at that ref, so it moves together with
 `RNP_REF`.
 
 librnp builds with `-DENABLE_PQC=On -DENABLE_CRYPTO_REFRESH=On` and Botan with
