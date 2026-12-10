@@ -1,0 +1,91 @@
+name: concurrency-audit
+
+# Stage 3 of the CI/CD SOTA upgrade (rnpgp/swift-librnp#31): Swift 6 strict
+# concurrency adoption audit.
+#
+# The package still compiles in the Swift 5 language mode (swift-tools-version
+# 5.9), so this job force-enables -strict-concurrency=complete and records how
+# far the sources are from the Swift 6 concurrency model. It is an audit, not
+# a gate: the build is allowed to fail, and the warning count is ratcheted in
+# .github/concurrency-baseline (same self-seeding scheme as the lint.yml
+# gates). The full compiler log is attached as a report artifact on every run.
+
+on:
+  pull_request:
+  push:
+    branches: [ main ]
+  schedule:
+    # Weekly, to catch regressions and new Xcode/toolchain warnings.
+    - cron: '0 6 * * 1'
+  workflow_dispatch:
+
+concurrency:
+  group: '${{ github.workflow }}-${{ github.head_ref || github.ref_name }}'
+  cancel-in-progress: true
+
+jobs:
+  audit:
+    runs-on: macos-15
+    steps:
+    - name: Checkout swift-rnp
+      uses: actions/checkout@v7
+
+    - name: Build with -strict-concurrency=complete
+      continue-on-error: true
+      run: |
+        set -o pipefail
+        swift build -Xswiftc -strict-concurrency=complete 2>&1 | tee strict-concurrency.log
+
+    - name: Count findings and ratchet
+      id: ratchet
+      run: |
+        set -euo pipefail
+        mkdir -p .github
+        warnings="$(grep -c ' warning: ' strict-concurrency.log || true)"
+        [ -n "$warnings" ] || warnings=0
+        strict="$(grep -ci 'strict concurrency' strict-concurrency.log || true)"
+        [ -n "$strict" ] || strict=0
+        if grep -qE '( error: |error: )' strict-concurrency.log; then
+          build=compiles-with-errors
+        elif grep -q 'Compiling\|Build complete' strict-concurrency.log; then
+          build=compiles
+        else
+          build=unknown
+        fi
+        {
+          echo "warnings=$warnings"
+          echo "strict=$strict"
+          echo "build=$build"
+        } >> "$GITHUB_OUTPUT"
+        {
+          echo "## Swift 6 strict-concurrency audit"
+          echo ""
+          echo "| Build under -strict-concurrency=complete | $build |"
+          echo "|---|---|"
+          echo "| Total compiler warnings | $warnings |"
+          echo "| Warnings mentioning strict concurrency | $strict |"
+        } >> "$GITHUB_STEP_SUMMARY"
+        baseline_path=".github/concurrency-baseline"
+        if [ ! -f "$baseline_path" ]; then
+          echo "$warnings" > concurrency-baseline.suggested
+          echo "::notice::No concurrency baseline checked in yet ($warnings warnings under -strict-concurrency=complete). Audit-only run; commit concurrency-baseline.suggested as $baseline_path to start ratcheting toward full Swift 6 adoption."
+          exit 0
+        fi
+        baseline="$(cat "$baseline_path")"
+        if [ "$warnings" -gt "$baseline" ]; then
+          echo "::error::Strict-concurrency warnings rose from $baseline to $warnings."
+          exit 1
+        elif [ "$warnings" -lt "$baseline" ]; then
+          echo "::warning::Strict-concurrency warnings fell from $baseline to $warnings — please lower $baseline_path to $warnings."
+        else
+          echo "strict-concurrency: $warnings warnings (baseline $baseline) — OK"
+        fi
+
+    - name: Attach the audit report
+      uses: actions/upload-artifact@v4
+      with:
+        name: strict-concurrency-report
+        path: |
+          strict-concurrency.log
+          concurrency-baseline.suggested
+        if-no-files-found: ignore
