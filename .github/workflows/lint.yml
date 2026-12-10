@@ -1,0 +1,115 @@
+name: lint
+
+# Stage 2 of the CI/CD SOTA upgrade (rnpgp/swift-librnp#31): swiftlint and
+# swift-format gates.
+#
+# Adoption is ratcheted, not big-bang: each tool's current violation count is
+# recorded in .github/lint-baselines/<tool>.count. Until that file is checked
+# in, the job passes and self-seeds the count (attached as an artifact); once
+# the count is committed, only a REGRESSION fails the job, and a decrease
+# asks the author to ratchet the baseline down. This keeps the gates green on
+# a codebase that predates the tools while still blocking new violations.
+
+on:
+  pull_request:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+concurrency:
+  group: '${{ github.workflow }}-${{ github.job }}-${{ github.head_ref || github.ref_name }}'
+  cancel-in-progress: true
+
+jobs:
+  swiftlint:
+    name: swiftlint
+    runs-on: macos-15
+    steps:
+    - name: Checkout swift-rnp
+      uses: actions/checkout@v7
+
+    - name: Install swiftlint
+      run: brew install swiftlint
+
+    - name: Lint
+      run: |
+        set -o pipefail
+        swiftlint lint --quiet --reporter json > swiftlint-report.json || true
+
+    - name: Ratchet against the baseline
+      id: ratchet
+      run: |
+        set -euo pipefail
+        mkdir -p .github/lint-baselines
+        count="$(jq 'length' swiftlint-report.json)"
+        baseline_path=".github/lint-baselines/swiftlint.count"
+        if [ ! -f "$baseline_path" ]; then
+          echo "$count" > swiftlint-baseline.suggested
+          echo "::notice::No swiftlint baseline checked in yet ($count violations found). Run is green; commit swiftlint-baseline.suggested as $baseline_path to start enforcement."
+          exit 0
+        fi
+        baseline="$(cat "$baseline_path")"
+        if [ "$count" -gt "$baseline" ]; then
+          echo "::error::swiftlint violations rose from $baseline to $count (new violations are not allowed; fix them or ratchet only by improving the code)."
+          exit 1
+        elif [ "$count" -lt "$baseline" ]; then
+          echo "::warning::swiftlint violations fell from $baseline to $count — please lower $baseline_path to $count."
+        else
+          echo "swiftlint: $count violations (baseline $baseline) — OK"
+        fi
+
+    - name: Attach the swiftlint report
+      uses: actions/upload-artifact@v4
+      with:
+        name: swiftlint-report
+        path: |
+          swiftlint-report.json
+          swiftlint-baseline.suggested
+        if-no-files-found: ignore
+
+  swift-format:
+    name: swift-format
+    runs-on: macos-15
+    steps:
+    - name: Checkout swift-rnp
+      uses: actions/checkout@v7
+
+    - name: Install swift-format
+      run: brew install swift-format
+
+    - name: Lint
+      run: |
+        set -o pipefail
+        swift-format lint --recursive --parallel Sources Tests > swift-format-report.txt || true
+
+    - name: Ratchet against the baseline
+      id: ratchet
+      run: |
+        set -euo pipefail
+        mkdir -p .github/lint-baselines
+        count="$(grep -cE ': (warning|error): ' swift-format-report.txt || true)"
+        [ -n "$count" ] || count=0
+        baseline_path=".github/lint-baselines/swift-format.count"
+        if [ ! -f "$baseline_path" ]; then
+          echo "$count" > swift-format-baseline.suggested
+          echo "::notice::No swift-format baseline checked in yet ($count violations found). Run is green; commit swift-format-baseline.suggested as $baseline_path to start enforcement."
+          exit 0
+        fi
+        baseline="$(cat "$baseline_path")"
+        if [ "$count" -gt "$baseline" ]; then
+          echo "::error::swift-format violations rose from $baseline to $count (new violations are not allowed; fix them or ratchet only by improving the code)."
+          exit 1
+        elif [ "$count" -lt "$baseline" ]; then
+          echo "::warning::swift-format violations fell from $baseline to $count — please lower $baseline_path to $count."
+        else
+          echo "swift-format: $count violations (baseline $baseline) — OK"
+        fi
+
+    - name: Attach the swift-format report
+      uses: actions/upload-artifact@v4
+      with:
+        name: swift-format-report
+        path: |
+          swift-format-report.txt
+          swift-format-baseline.suggested
+        if-no-files-found: ignore

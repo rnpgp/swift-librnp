@@ -27,19 +27,56 @@ jobs:
 
   swift-test:
     needs: prepare
+    name: swift-test (Swift ${{ matrix.swift.version }} / ${{ matrix.destination }}, rnp ${{ matrix.rnp }})
     strategy:
       fail-fast: false
       matrix:
         rnp: ${{ fromJson(needs.prepare.outputs.matrix) }}
+        # Toolchain matrix. Swift 5.10 (Xcode 15.4) is no longer installable
+        # from the macos-15 runner image — the image ships Xcode 16.0-16.4 and
+        # 26.x only (actions/runner-images macos-15-Readme.md) and macos-14 is
+        # retired — so the floor is Xcode 16.2 / Swift 6.0 until a vendored
+        # toolchain path exists. ios_sim is the iPhone simulator shipped with
+        # that Xcode (16.x: iPhone 16 / iOS 18.x; 26.x: iPhone 17 / iOS 26).
+        swift:
+          - { version: '6.0', xcode: '16.2', ios_sim: 'iPhone 16' }
+          - { version: '6.1', xcode: '16.3', ios_sim: 'iPhone 16' }
+          - { version: '6.2', xcode: '26.3', ios_sim: 'iPhone 17' }
+        destination: [ macos, ios ]
     runs-on: macos-15
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_${{ matrix.swift.xcode }}.app/Contents/Developer
     steps:
+    - name: Show toolchain
+      run: |
+        xcodebuild -version
+        swift --version
+
+    - name: Preflight — does the published framework ship iOS slices?
+      id: fw
+      if: matrix.destination == 'ios'
+      run: |
+        set -e
+        url='https://github.com/rnpgp/swift-librnp/releases/download/v0.4.0/RNPFramework.xcframework.zip'
+        tmp="$(mktemp -d)"
+        curl -fsSL -o "$tmp/fw.zip" "$url"
+        if unzip -l "$tmp/fw.zip" | grep -q 'ios-'; then
+          echo "ios_slices=yes" >> "$GITHUB_OUTPUT"
+        else
+          echo "ios_slices=no" >> "$GITHUB_OUTPUT"
+          echo "::notice::Published RNPFramework.xcframework carries no iOS slices (scripts/build-rnp-framework.sh is macOS-only), so the iOS destination leg is skipped until the framework ships them."
+        fi
+
     - name: Drop untrusted preinstalled taps
+      if: matrix.destination == 'macos'
       run: brew untap aws/tap 2>/dev/null || true
 
     - name: Install librnp build deps
+      if: matrix.destination == 'macos'
       run: brew install openssl@3 json-c cmake pkg-config
 
     - name: Checkout rnp
+      if: matrix.destination == 'macos'
       uses: actions/checkout@v7
       with:
         repository: rnpgp/rnp
@@ -48,6 +85,7 @@ jobs:
         ref: ${{ matrix.rnp }}
 
     - name: Configure rnp (OpenSSL backend)
+      if: matrix.destination == 'macos'
       run: |
         OPENSSL_PREFIX="$(brew --prefix openssl@3)"
         cmake -B rnp/build -DCRYPTO_BACKEND=openssl \
@@ -56,30 +94,51 @@ jobs:
           -DBUILD_SHARED_LIBS=ON -DCMAKE_BUILD_TYPE=Release rnp
 
     - name: Build rnp
+      if: matrix.destination == 'macos'
       run: cmake --build rnp/build --parallel
 
     - name: Install rnp
+      if: matrix.destination == 'macos'
       run: sudo cmake --install rnp/build
 
     - name: Verify rnp installation
+      if: matrix.destination == 'macos'
       run: rnp --version
 
     - name: Checkout swift-rnp
       uses: actions/checkout@v7
 
+    # macOS destination: plain SwiftPM build + tests.
     - name: Build swift-rnp
+      if: matrix.destination == 'macos'
       run: swift build
       env:
         PKG_CONFIG_PATH: /usr/local/lib/pkgconfig
 
     - name: Run RnpDemo smoke test
+      if: matrix.destination == 'macos'
       continue-on-error: true
       run: swift run RnpDemo
       env:
         PKG_CONFIG_PATH: /usr/local/lib/pkgconfig
 
     - name: Run library tests
+      if: matrix.destination == 'macos'
       continue-on-error: true
       run: swift test
       env:
         PKG_CONFIG_PATH: /usr/local/lib/pkgconfig
+
+    # iOS destination: cross-compile through the RNPFramework binary target
+    # and run the test bundles on an iOS simulator via xcodebuild. Gated on
+    # the preflight above; activates automatically once the published
+    # xcframework includes ios-arm64 slices.
+    - name: Run tests on the iOS simulator
+      if: matrix.destination == 'ios' && steps.fw.outputs.ios_slices == 'yes'
+      run: |
+        set -o pipefail
+        xcodebuild -showdestinations -scheme swift-librnp-Package | sed -n '/Available destinations/,$p' || true
+        xcodebuild test \
+          -scheme swift-librnp-Package \
+          -destination 'platform=iOS Simulator,name=${{ matrix.swift.ios_sim }},OS=latest' \
+          -derivedDataPath .build/derived
