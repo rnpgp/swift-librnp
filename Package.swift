@@ -19,7 +19,7 @@ let package = Package(
         .library(name: "PostQuantum", targets: ["PostQuantum"])
     ],
     targets: [
-        // librnp 0.19.0-rc.1 ships as swift-librnp 0.4.0. The v0.4.0 framework
+        // librnp 0.19.0-rc.1 ships as swift-librnp 0.4.1. The v0.4.1 framework
         // asset is built and attached by .github/workflows/release.yml, which
         // prints its SHA-256; update `url` and `checksum` together from the
         // published RNPFramework.xcframework.zip.sha256. Until that asset
@@ -27,8 +27,8 @@ let package = Package(
         // carrying a checksum that cannot be verified yet.
         .binaryTarget(
             name: "RNPFramework",
-            url: "https://github.com/rnpgp/swift-librnp/releases/download/v0.4.0/RNPFramework.xcframework.zip",
-            checksum: "c25725f4baa03571908f59309c57d2675226a0d673e9ee085daa2e162d7536bd"
+            url: "https://github.com/rnpgp/swift-librnp/releases/download/v0.4.1/RNPFramework.xcframework.zip",
+            checksum: "e006dc331603a1751dc095a2207d59a9f265228a36fa22e4b2a47870127f5ae0"
         ),
         .target(
             name: "CRnp",
