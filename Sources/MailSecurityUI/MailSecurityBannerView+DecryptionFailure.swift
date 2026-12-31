@@ -9,7 +9,7 @@
 //  classifier (PR #81).
 //
 
-import AppKit
+import Foundation
 import MailSecurityEngine
 
 /// User-facing action offered for a `DecryptionFailure`. The container

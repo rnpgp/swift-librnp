@@ -7,6 +7,7 @@
 //  reporting.
 //
 
+#if os(macOS)
 import AppKit
 import CryptoKit
 import XCTest
@@ -190,3 +191,4 @@ final class MailSecurityBannerFetchTests: XCTestCase {
         XCTAssertFalse(button.isEnabled)
     }
 }
+#endif

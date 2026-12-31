@@ -8,12 +8,18 @@
 //  by the TrustStore history tests.
 //
 
-import AppKit
 import SwiftUI
 import XCTest
 @testable import RnpMailUI
 import MailSecurityEngine
 import TrustStore
+#if canImport(AppKit)
+import AppKit
+private typealias PlatformTestView = NSView
+#else
+import UIKit
+private typealias PlatformTestView = UIView
+#endif
 
 final class TrustHistoryViewTests: CIBaseTestCase {
     private static let fingerprintA = "74E2A1E008CB1B1021192AA05225D37282795A2F"
@@ -56,12 +62,20 @@ final class TrustHistoryViewTests: CIBaseTestCase {
         )
     }
 
-    private func host<Content: View>(_ view: Content) -> NSView {
+    private func host<Content: View>(_ view: Content) -> PlatformTestView {
+        #if canImport(AppKit)
         let host = NSHostingController(rootView: view)
         host.loadView()
         host.view.frame = NSRect(x: 0, y: 0, width: 480, height: 320)
         host.view.layoutSubtreeIfNeeded()
         return host.view
+        #else
+        let host = UIHostingController(rootView: view)
+        host.loadViewIfNeeded()
+        host.view.frame = CGRect(x: 0, y: 0, width: 480, height: 320)
+        host.view.layoutIfNeeded()
+        return host.view
+        #endif
     }
 
     func testTrustHistoryViewRendersRecords() throws {
@@ -72,7 +86,7 @@ final class TrustHistoryViewTests: CIBaseTestCase {
 
         let root = host(view)
         XCTAssertNotNil(root)
-        XCTAssertTrue(root is NSView)
+        XCTAssertTrue(root is PlatformTestView)
     }
 
     func testTrustHistoryViewRendersEmptyState() throws {
@@ -81,7 +95,7 @@ final class TrustHistoryViewTests: CIBaseTestCase {
 
         let root = host(view)
         XCTAssertNotNil(root)
-        XCTAssertTrue(root is NSView)
+        XCTAssertTrue(root is PlatformTestView)
     }
 
     func testKeyDetailViewRendersKeepOldBindingAction() throws {
@@ -97,7 +111,7 @@ final class TrustHistoryViewTests: CIBaseTestCase {
 
         let root = host(view)
         XCTAssertNotNil(root)
-        XCTAssertTrue(root is NSView)
+        XCTAssertTrue(root is PlatformTestView)
     }
 
     func testKeyDetailViewRendersWithoutPendingKeyChange() throws {
@@ -112,6 +126,6 @@ final class TrustHistoryViewTests: CIBaseTestCase {
 
         let root = host(view)
         XCTAssertNotNil(root)
-        XCTAssertTrue(root is NSView)
+        XCTAssertTrue(root is PlatformTestView)
     }
 }

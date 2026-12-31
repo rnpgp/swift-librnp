@@ -12,7 +12,11 @@
 
 import MailSecurityEngine
 import SwiftUI
+#if canImport(AppKit)
 import AppKit
+#elseif canImport(UIKit)
+import UIKit
+#endif
 
 /// View formatted for printing the paper-key backup. The caller
 /// passes the paper-key text (from KeyManager.exportPaperKey) and
@@ -62,7 +66,7 @@ public struct PaperKeyPrintView: View {
                     HStack(spacing: 12) {
                         ForEach(qrChunks.indices, id: \.self) { index in
                             if let qr = QRCodeGenerator.generate(from: qrChunks[index], scale: 8) {
-                                Image(nsImage: qr)
+                                Image(rnpImage: qr)
                                     .interpolation(.none)
                                     .accessibilityLabel("QR code \(index + 1) of \(qrChunks.count)")
                             }
@@ -89,6 +93,7 @@ public struct PaperKeyPrintView: View {
 }
 
 /// Helper that presents the system print dialog for a paper-key.
+#if os(macOS)
 public enum PaperKeyPrinter {
     /// Presents `NSPrintOperation` for the given paper-key text.
     /// The caller ensures the keyring's secret export has already
@@ -103,3 +108,51 @@ public enum PaperKeyPrinter {
         printOperation.run()
     }
 }
+#else
+public enum PaperKeyPrinter {
+    /// Presents the system print sheet with the fingerprint and paper-key
+    /// text. The QR layout of `PaperKeyPrintView` is SwiftUI-only; the
+    /// print formatter carries the human-readable content so the key can
+    /// still be printed on iOS.
+    public static func print(paperKeyText: String, fingerprint: String) {
+        Task { @MainActor in
+            presentPrintController(paperKeyText: paperKeyText, fingerprint: fingerprint)
+        }
+    }
+
+    @MainActor
+    private static func presentPrintController(paperKeyText: String, fingerprint: String) {
+        let markup = """
+        <html><body>
+        <h1>RNP Paper-Key Backup</h1>
+        <p><b>Instructions</b></p>
+        <p>Store this page in a safe, offline location. Anyone with this paper and \
+        your keyring passphrase can read your encrypted mail.</p>
+        <p><b>Fingerprint:</b> \(escapeHTML(fingerprint))</p>
+        <p><b>Secret-key data (hex):</b></p>
+        <pre style="font-family: monospace;">\(escapeHTML(paperKeyText))</pre>
+        </body></html>
+        """
+        let controller = UIPrintInteractionController.shared
+        controller.printFormatter = UIMarkupTextPrintFormatter(markupText: markup)
+        if let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first,
+           let window = scene.windows.first(where: { $0.isKeyWindow }) ?? scene.windows.first
+        {
+            controller.present(
+                from: window.bounds,
+                in: window,
+                animated: true,
+                completionHandler: nil
+            )
+        } else {
+            controller.present(animated: true, completionHandler: nil)
+        }
+    }
+
+    private static func escapeHTML(_ text: String) -> String {
+        text.replacingOccurrences(of: "&", with: "&amp;")
+            .replacingOccurrences(of: "<", with: "&lt;")
+            .replacingOccurrences(of: ">", with: "&gt;")
+    }
+}
+#endif

@@ -71,7 +71,7 @@ public struct DeleteForeverConfirmation: View {
                     .textSelection(.enabled)
             }
             .padding(8)
-            .background(Color(nsColor: .textBackgroundColor))
+            .background(RnpSurface.textBackground)
             .cornerRadius(8)
 
             Text("Type or paste the full fingerprint to confirm:")

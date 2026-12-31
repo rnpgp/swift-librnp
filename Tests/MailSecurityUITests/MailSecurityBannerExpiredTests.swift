@@ -7,6 +7,7 @@
 //  when the key expired.
 //
 
+#if os(macOS)
 import AppKit
 import CryptoKit
 import XCTest
@@ -80,3 +81,4 @@ final class MailSecurityBannerExpiredTests: XCTestCase {
         XCTAssertFalse(labels.contains { $0.contains("The key expired on") })
     }
 }
+#endif

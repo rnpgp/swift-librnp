@@ -10,12 +10,16 @@
 //  (Overview / Subkeys / User IDs) and a scrolling content area.
 //
 
-import AppKit
 import CoreImage
 import SwiftUI
 import MailSecurityEngine
 import TrustStore
+#if canImport(AppKit)
+import AppKit
 import UniformTypeIdentifiers
+#elseif canImport(UIKit)
+import UIKit
+#endif
 
 /// Actions available for a key in the detail view.
 public struct KeyDetailActions {
@@ -358,7 +362,7 @@ public struct KeyDetailView: View {
             )
             .overlay(
                 RoundedRectangle(cornerRadius: RnpRadius.panel, style: .continuous)
-                    .strokeBorder(Color(nsColor: .separatorColor), lineWidth: 1)
+                    .strokeBorder(RnpSurface.separator, lineWidth: 1)
             )
         }
     }
@@ -367,7 +371,7 @@ public struct KeyDetailView: View {
     private var qrCodeCard: some View {
         if let qrCode = qrCodeImage {
             VStack(spacing: RnpSpacing.xs) {
-                Image(nsImage: qrCode)
+                Image(rnpImage: qrCode)
                     .resizable()
                     .interpolation(.none)
                     .frame(width: 96, height: 96)
@@ -377,6 +381,7 @@ public struct KeyDetailView: View {
                 Text("detail.qrCode")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
+                #if os(macOS)
                 Button {
                     saveQRCodeImage()
                 } label: {
@@ -385,6 +390,7 @@ public struct KeyDetailView: View {
                 .buttonStyle(.bordered)
                 .controlSize(.small)
                 .accessibilityIdentifier("\(identifierPrefix).qr-save")
+                #endif
             }
             .accessibilityElement(children: .contain)
             .accessibilityLabel("detail.qrCode".localized)
@@ -393,12 +399,18 @@ public struct KeyDetailView: View {
 
     /// QR code for the `OPENPGP4FPR:<fingerprint>` URI, rendered via the
     /// system's CoreImage QR generator.
-    private var qrCodeImage: NSImage? {
+    private var qrCodeImage: RnpPlatformImage? {
         guard let scaled = scaledQRCode(targetSize: 288) else { return nil }
+        #if canImport(AppKit)
         let representation = NSCIImageRep(ciImage: scaled)
         let image = NSImage(size: representation.size)
         image.addRepresentation(representation)
         return image
+        #else
+        let context = CIContext()
+        guard let cgImage = context.createCGImage(scaled, from: scaled.extent) else { return nil }
+        return UIImage(cgImage: cgImage)
+        #endif
     }
 
     private func scaledQRCode(targetSize: CGFloat) -> CIImage? {
@@ -410,6 +422,7 @@ public struct KeyDetailView: View {
         return output.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
     }
 
+    #if os(macOS)
     /// Offers to save the fingerprint QR code as a PNG via the save panel
     /// (allowed by the user-selected read/write sandbox entitlement).
     private func saveQRCodeImage() {
@@ -425,6 +438,7 @@ public struct KeyDetailView: View {
         guard panel.runModal() == .OK, let url = panel.url else { return }
         try? png.write(to: url, options: .atomic)
     }
+    #endif
 
     // MARK: - Metadata
 
@@ -574,10 +588,7 @@ public struct KeyDetailView: View {
     // MARK: - Helpers
 
     private func copyToClipboard(_ text: String) {
-        #if canImport(AppKit)
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(text, forType: .string)
-        #endif
+        RnpClipboard.copy(text)
     }
 }
 

@@ -8,6 +8,7 @@
 //  DecryptionFailure use the new init below.
 //
 
+#if os(macOS)
 import AppKit
 import MailSecurityEngine
 import TrustStore
@@ -140,3 +141,4 @@ private final class FailureActionButton: NSButton {
         handler?(actionValue)
     }
 }
+#endif

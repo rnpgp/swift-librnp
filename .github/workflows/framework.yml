@@ -17,6 +17,8 @@ concurrency:
 env:
   # The rnpgp/rnp release this package tracks.
   RNP_REF: v0.19.0-rc.1
+  # Build the macOS, iOS device and iOS Simulator slices.
+  PLATFORMS: macos ios iossimulator
 
 jobs:
   build-framework:
@@ -41,11 +43,47 @@ jobs:
         echo "=== Top-level ==="
         ls -la "$FW" | head -20
         echo ""
+        echo "=== Platform metadata ==="
+        python3 - "$FW/Info.plist" <<'PY'
+        import plistlib
+        import sys
+
+        with open(sys.argv[1], "rb") as f:
+            info = plistlib.load(f)
+        libraries = info.get("AvailableLibraries", [])
+        actual = {}
+        for lib in libraries:
+            key = (lib.get("SupportedPlatform"), lib.get("SupportedPlatformVariant"))
+            archs = set(lib.get("SupportedArchitectures", []))
+            actual[key] = archs
+            label = f"{key[0]}-{key[1]}" if key[1] else key[0]
+            print(f"  {lib.get('LibraryIdentifier')}: platform={label} archs={','.join(sorted(archs))}")
+        expected = {
+            ("macos", None): {"arm64", "x86_64"},
+            ("ios", None): {"arm64"},
+            ("ios", "simulator"): {"arm64", "x86_64"},
+        }
+        if actual != expected:
+            sys.exit(f"ERROR: unexpected xcframework slices: {actual} != {expected}")
+        PY
+        echo ""
         echo "=== Architectures ==="
         for variant in "$FW"/*/; do
           [ -d "$variant" ] || continue
           echo "  $(basename "$variant"):"
-          lipo -info "$variant"*/RNPFramework 2>/dev/null | sed 's/^/    /' || true
+          lipo -info "$variant"RNPFramework.framework/RNPFramework 2>/dev/null | sed 's/^/    /' || true
+        done
+        echo ""
+        echo "=== Exported symbols per slice ==="
+        for variant in "$FW"/*/; do
+          [ -d "$variant" ] || continue
+          binary="$variant"RNPFramework.framework/RNPFramework
+          if nm -g "$binary" 2>/dev/null | grep -q ' T _rnp_ffi_create$'; then
+            echo "  $(basename "$variant"): exports rnp FFI symbols"
+          else
+            echo "ERROR: $(basename "$variant") does not export rnp FFI symbols" >&2
+            exit 1
+          fi
         done
         echo ""
         echo "=== Headers ==="
@@ -70,7 +108,27 @@ jobs:
         swiftc -emit-library -o /tmp/framework-test/libtest.dylib \
           -F Vendor/RNPFramework.xcframework/macos-arm64_x86_64 \
           /tmp/framework-test/main.swift
-        test -f /tmp/framework-test/libtest.dylib && echo "OK: framework importable"
+        test -f /tmp/framework-test/libtest.dylib && echo "OK: macOS framework importable"
+
+        IOS_SDK="$(xcrun --sdk iphoneos --show-sdk-path)"
+        SIM_SDK="$(xcrun --sdk iphonesimulator --show-sdk-path)"
+        xcrun --sdk iphoneos swiftc -emit-object -target arm64-apple-ios16.0 \
+          -sdk "$IOS_SDK" \
+          -F Vendor/RNPFramework.xcframework/ios-arm64 \
+          /tmp/framework-test/main.swift \
+          -o /tmp/framework-test/main-ios.o
+        test -f /tmp/framework-test/main-ios.o && echo "OK: iOS device framework importable"
+
+        for arch in arm64 x86_64; do
+          xcrun --sdk iphonesimulator swiftc -emit-object \
+            -target "${arch}-apple-ios16.0-simulator" \
+            -sdk "$SIM_SDK" \
+            -F Vendor/RNPFramework.xcframework/ios-arm64_x86_64-simulator \
+            /tmp/framework-test/main.swift \
+            -o "/tmp/framework-test/main-ios-sim-${arch}.o"
+          test -f "/tmp/framework-test/main-ios-sim-${arch}.o" \
+            && echo "OK: iOS simulator (${arch}) framework importable"
+        done
 
     - name: Package the xcframework
       run: |

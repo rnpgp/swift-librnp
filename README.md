@@ -3,6 +3,9 @@
 Swift bindings for [librnp](https://github.com/rnpgp/rnp), the open-source OpenPGP library.
 Formerly published as `swift-rnp`; the package was renamed for the librnp 0.19.0 update.
 
+The package supports macOS 14+ and iOS 16+. The vendored `RNPFramework` binary carries
+macOS, iOS device and iOS Simulator slices; see [Vendored framework](#vendored-framework).
+
 ## Targets
 
 | Target | Purpose |
@@ -16,8 +19,8 @@ Formerly published as `swift-rnp`; the package was renamed for the librnp 0.19.0
 | `KeyServerClient` | WKD / VKS / HKP discovery and publish. |
 | `MailSecurityEngine` | Compose policy, BCC handling, decryption-failure taxonomy, mailbox scan, recovery actions, offline publish queue. |
 | `KeyLifecycle` | Key rotation, expiry extension, transition certifications. |
-| `RnpMailUI` | SwiftUI views + view models shared by any RNP-based mail client. |
-| `MailSecurityUI` | SwiftUI banner components for security-state display. |
+| `RnpMailUI` | SwiftUI views + view models shared by any RNP-based mail client (macOS + iOS). |
+| `MailSecurityUI` | OpenPGP security banner: AppKit (`NSView`) implementation on macOS and a UIKit (`UIView`) implementation on iOS, with SwiftUI-presentation models shared by both. |
 
 ## Usage
 
@@ -50,6 +53,37 @@ swift build
 swift test
 ```
 
+For iOS, build the xcframework locally and point SwiftPM at it with
+`RNP_LOCAL_FRAMEWORK_PATH` (the SwiftPM manifest otherwise fetches the
+published binary target from GitHub Releases):
+
+```
+./scripts/build-rnp-framework.sh
+
+# Generic iOS device build
+RNP_LOCAL_FRAMEWORK_PATH=Vendor/RNPFramework.xcframework \
+  xcodebuild build -scheme swift-librnp-Package \
+  -destination 'generic/platform=iOS'
+
+# Build and run the Librnp tests on an iOS Simulator
+RNP_LOCAL_FRAMEWORK_PATH=Vendor/RNPFramework.xcframework \
+  xcodebuild test -scheme swift-librnp-Package \
+  -destination 'platform=iOS Simulator,name=iPhone 16'
+```
+
+`PLATFORMS=ios` or `PLATFORMS=iossimulator` builds only the slices needed for
+one iOS destination. The iOS Simulator slice is universal (`arm64` + `x86_64`),
+so simulator builds work on both Apple Silicon and Intel Macs. On iOS the
+AppKit-specific views are replaced by cross-platform SwiftUI code or UIKit
+implementations (`MailSecurityBannerView`, QR rendering, pasteboard, printing).
+
+On iOS, Keychain sharing between a host app and an extension (and the shared
+keyring directory) requires both targets to be signed with matching
+`keychain-access-groups` / App Group entitlements and to carry the
+`RNPMAILKeychainAccessGroup` / `RNPMAILAppGroup` Info.plist keys;
+`AppGroup` falls back to Application Support when no group container is
+available, and unsigned Simulator builds exercise the fallback paths.
+
 The `MailSecurityEngine` target uses the librnp crypto-refresh APIs (PQC, v6 PKESK, AEAD-OCB). These are gated behind `RNP_EXPERIMENTAL_CRYPTO_REFRESH` and `RNP_EXPERIMENTAL_PQC` macros in `Sources/CRnp/shim.h` and detected at runtime via `dlsym`.
 
 ## Post-quantum algorithms
@@ -79,15 +113,25 @@ Use `Rnp.hasPostQuantumSupport` and `Rnp.supportedPublicKeyAlgorithms()` before 
 
 ## Vendored framework
 
-The Mail.app extension that consumes this library needs `RNPFramework.xcframework` (a static framework built from librnp sources). Build it with:
+The Mail.app extension that consumes this library needs `RNPFramework.xcframework` (a framework built from librnp sources). Build it with:
 
 ```
 ./scripts/build-rnp-framework.sh
 ```
 
-The script downloads librnp at the commit pinned in `Vendor/SOURCES.md`, builds Botan and librnp for macOS (arm64 + x86_64 by default, `ARCHS=arm64` for a single slice), and emits the xcframework into `Vendor/RNPFramework.xcframework`. `WORK_DIR` and `OUT_DIR` relocate the scratch tree and the result, and `BUILD_JOBS` caps the parallelism.
+The script downloads librnp at the pinned ref in `Vendor/SOURCES.md`, builds Botan and librnp for every requested platform, and emits the multi-platform xcframework into `Vendor/RNPFramework.xcframework`:
 
-`Package.swift` consumes the xcframework as a binary target. The release workflow (`.github/workflows/release.yml`) builds it from the pinned ref, packages `RNPFramework.xcframework.zip`, attaches it to the GitHub release and prints its SHA-256; the manifest's `url` and `checksum` move to that version once the asset exists. The pull-request workflow (`.github/workflows/framework.yml`) builds and uploads the same artifact so the binary can be inspected before a release.
+| Platform | Slice | Architectures | Minimum OS |
+|---|---|---|---|
+| macOS | `macos-arm64_x86_64` | `arm64`, `x86_64` | 12.0 |
+| iOS device | `ios-arm64` | `arm64` | 16.0 |
+| iOS Simulator | `ios-arm64_x86_64-simulator` | `arm64`, `x86_64` | 16.0 |
+
+`PLATFORMS` selects the slice families to build (default `macos ios iossimulator`; use `PLATFORMS=macos` for the old macOS-only output). `ARCHS` sets the macOS architectures, `IOS_ARCHS` the device architectures (default `arm64`), and `IOS_SIM_ARCHS` the simulator architectures (default `arm64 x86_64`). `MACOS_DEPLOYMENT_TARGET` and `IOS_DEPLOYMENT_TARGET` override the minimum OS versions. `WORK_DIR` and `OUT_DIR` relocate the scratch tree and the result, and `BUILD_JOBS` caps the parallelism.
+
+The `USE_PREFIX` fast path assembles a macOS-only framework from a local install prefix (`librnp.a`, `libsexpp.a`, a static Botan library) for iterative local development; the iOS slices are built only by the full source build.
+
+`Package.swift` consumes the xcframework as a binary target and declares `.macOS(.v14)` and `.iOS(.v16)`. The release workflow (`.github/workflows/release.yml`) builds the full multi-platform xcframework from the pinned ref, packages `RNPFramework.xcframework.zip`, attaches it to the GitHub release and prints its SHA-256; the manifest's `url` and `checksum` move to that version once the asset exists. The pull-request workflow (`.github/workflows/framework.yml`) builds and validates all slices (platform metadata and Swift import on macOS and iOS) and uploads the artifact, and `.github/workflows/test.yml` builds the iOS slices from source and runs an iOS Simulator build/test leg.
 
 ## License
 
