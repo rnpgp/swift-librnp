@@ -18,6 +18,7 @@
 //  types: the caller translates `MEMessageSigner` into `Signer` values.
 //
 
+#if os(macOS)
 import AppKit
 import MailSecurityEngine
 import Librnp
@@ -561,3 +562,4 @@ enum BannerBrand {
         }
     }
 }
+#endif

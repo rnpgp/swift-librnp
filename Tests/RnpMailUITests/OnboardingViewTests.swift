@@ -6,13 +6,33 @@
 //  work in CI unsigned builds.
 //
 
+#if canImport(AppKit)
 import AppKit
+#else
+import UIKit
+#endif
 import SwiftUI
 import XCTest
 @testable import RnpMailUI
 import MailSecurityEngine
 
 final class OnboardingViewTests: CIBaseTestCase {
+    #if canImport(AppKit)
+    private func assertViewRenders<Content: View>(_ view: Content) {
+        let host = NSHostingController(rootView: view)
+        host.loadView()
+        XCTAssertNotNil(host.view)
+        XCTAssertTrue(host.view is NSView)
+    }
+    #else
+    private func assertViewRenders<Content: View>(_ view: Content) {
+        let host = UIHostingController(rootView: view)
+        host.loadViewIfNeeded()
+        XCTAssertNotNil(host.view)
+        XCTAssertTrue(host.view is UIView)
+    }
+    #endif
+
     func testOnboardingViewRenders() throws {
         let view = OnboardingView(
             isPresented: .constant(true),
@@ -26,10 +46,7 @@ final class OnboardingViewTests: CIBaseTestCase {
             onImport: { _ in .success([]) }
         )
 
-        let host = NSHostingController(rootView: view)
-        host.loadView()
-        XCTAssertNotNil(host.view)
-        XCTAssertTrue(host.view is NSView)
+        assertViewRenders(view)
     }
 
     func testGenerateKeyFormRenders() {
@@ -39,10 +56,7 @@ final class OnboardingViewTests: CIBaseTestCase {
             onBack: {}
         )
 
-        let host = NSHostingController(rootView: view)
-        host.loadView()
-        XCTAssertNotNil(host.view)
-        XCTAssertTrue(host.view is NSView)
+        assertViewRenders(view)
     }
 
     func testOnboardingViewModelAdvancesToGenerateForm() {

@@ -103,7 +103,7 @@ public struct EncryptionSettingsView: View {
                     Text("Force legacy (CFB + MDC; maximum compat)")
                         .tag(EncryptionEnvelopePolicy.forceLegacy)
                 }
-                .pickerStyle(.radioGroup)
+                .rnpRadioGroupPickerStyle()
                 .accessibilityIdentifier("settings.envelope-policy")
             }
 
@@ -111,7 +111,7 @@ public struct EncryptionSettingsView: View {
                 Picker("Prefer-encrypt", selection: $viewModel.autocryptPreferEncrypt) {
                     ForEach(AutocryptPolicyChoice.allCases, id: \.self) { Text($0.label).tag($0) }
                 }
-                .pickerStyle(.radioGroup)
+                .rnpRadioGroupPickerStyle()
                 .accessibilityIdentifier("settings.autocrypt-prefer-encrypt")
             }
 
@@ -119,7 +119,7 @@ public struct EncryptionSettingsView: View {
                 Picker("Key generation algorithm", selection: $viewModel.pqPolicy) {
                     ForEach(PQPolicyChoice.allCases, id: \.self) { Text($0.label).tag($0) }
                 }
-                .pickerStyle(.radioGroup)
+                .rnpRadioGroupPickerStyle()
                 .accessibilityIdentifier("settings.pq-policy")
             }
         }

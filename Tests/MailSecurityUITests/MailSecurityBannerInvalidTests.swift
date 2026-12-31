@@ -8,6 +8,7 @@
 //  pre-filled "Report Issue" link.
 //
 
+#if os(macOS)
 import AppKit
 import CryptoKit
 import XCTest
@@ -230,3 +231,4 @@ final class MailSecurityBannerInvalidTests: XCTestCase {
         XCTAssertTrue(body.contains("Signer key fingerprint: unknown"))
     }
 }
+#endif

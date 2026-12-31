@@ -1,10 +1,37 @@
 // swift-tools-version: 5.9
+import Foundation
 import PackageDescription
+
+// The binary target built by release.yml carries macOS and iOS device/Simulator
+// slices. Set RNP_LOCAL_FRAMEWORK_PATH to a locally built
+// RNPFramework.xcframework (for example Vendor/RNPFramework.xcframework from
+// scripts/build-rnp-framework.sh) to build or test against it without
+// editing this manifest.
+let rnpFrameworkTarget: Target = {
+    if let localPath = ProcessInfo.processInfo.environment["RNP_LOCAL_FRAMEWORK_PATH"],
+       !localPath.isEmpty
+    {
+        return .binaryTarget(name: "RNPFramework", path: localPath)
+    }
+    // librnp 0.19.0-rc.1 ships as swift-librnp 0.4.1. The v0.4.1 framework
+    // asset is built and attached by .github/workflows/release.yml, which
+    // prints its SHA-256; update `url` and `checksum` together from the
+    // published RNPFramework.xcframework.zip.sha256. Until that asset
+    // exists the manifest keeps the last published binary rather than
+    // carrying a checksum that cannot be verified yet. The iOS slices ship
+    // in the next release built by that workflow.
+    return .binaryTarget(
+        name: "RNPFramework",
+        url: "https://github.com/rnpgp/swift-librnp/releases/download/v0.4.1/RNPFramework.xcframework.zip",
+        checksum: "e006dc331603a1751dc095a2207d59a9f265228a36fa22e4b2a47870127f5ae0"
+    )
+}()
 
 let package = Package(
     name: "swift-librnp",
     platforms: [
-        .macOS(.v14)
+        .macOS(.v14),
+        .iOS(.v16)
     ],
     products: [
         .library(name: "Librnp", targets: ["Librnp"]),
@@ -19,17 +46,7 @@ let package = Package(
         .library(name: "PostQuantum", targets: ["PostQuantum"])
     ],
     targets: [
-        // librnp 0.19.0-rc.1 ships as swift-librnp 0.4.1. The v0.4.1 framework
-        // asset is built and attached by .github/workflows/release.yml, which
-        // prints its SHA-256; update `url` and `checksum` together from the
-        // published RNPFramework.xcframework.zip.sha256. Until that asset
-        // exists the manifest keeps the last published binary rather than
-        // carrying a checksum that cannot be verified yet.
-        .binaryTarget(
-            name: "RNPFramework",
-            url: "https://github.com/rnpgp/swift-librnp/releases/download/v0.4.1/RNPFramework.xcframework.zip",
-            checksum: "e006dc331603a1751dc095a2207d59a9f265228a36fa22e4b2a47870127f5ae0"
-        ),
+        rnpFrameworkTarget,
         .target(
             name: "CRnp",
             dependencies: ["RNPFramework"],

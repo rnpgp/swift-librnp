@@ -7,24 +7,41 @@
 //  to add machine-readable QR codes alongside the human-readable hex.
 //
 
+#if canImport(AppKit)
 import AppKit
+#elseif canImport(UIKit)
+import UIKit
+#endif
 import CoreImage
+import Foundation
 
 public enum QRCodeGenerator {
-    /// Generates a QR code `NSImage` for the given string.
+    /// Generates a QR code image for the given string.
     /// Returns `nil` when CoreImage cannot produce the image (rare;
     /// typically only on data that exceeds QR capacity).
-    public static func generate(from string: String, scale: CGFloat = 10) -> NSImage? {
+    public static func generate(from string: String, scale: CGFloat = 10) -> RnpPlatformImage? {
+        guard let cgImage = generateCGImage(from: string, scale: scale) else { return nil }
+        #if canImport(AppKit)
+        let representation = NSBitmapImageRep(cgImage: cgImage)
+        let nsImage = NSImage(size: representation.size)
+        nsImage.addRepresentation(representation)
+        return nsImage
+        #else
+        return UIImage(cgImage: cgImage)
+        #endif
+    }
+
+    /// Generates the QR code as a CoreGraphics image, shared by the
+    /// AppKit and UIKit entry points.
+    static func generateCGImage(from string: String, scale: CGFloat) -> CGImage? {
         let data = Data(string.utf8)
         guard let filter = CIFilter(name: "CIQRCodeGenerator") else { return nil }
         filter.setValue(data, forKey: "inputMessage")
         filter.setValue("M", forKey: "inputCorrectionLevel")  // medium error correction
         guard let ciImage = filter.outputImage else { return nil }
         let transformed = ciImage.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
-        let rep = NSCIImageRep(ciImage: transformed)
-        let nsImage = NSImage(size: rep.size)
-        nsImage.addRepresentation(rep)
-        return nsImage
+        let context = CIContext()
+        return context.createCGImage(transformed, from: transformed.extent)
     }
 
     /// Splits a long string into QR-code-sized chunks. QR codes have

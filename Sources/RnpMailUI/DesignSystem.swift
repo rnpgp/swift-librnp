@@ -12,6 +12,11 @@
 
 import SwiftUI
 import TrustStore
+#if canImport(AppKit)
+import AppKit
+#elseif canImport(UIKit)
+import UIKit
+#endif
 
 // MARK: - Tokens
 
@@ -71,11 +76,12 @@ public enum RnpBrand {
         dark: (0xFF, 0x5A, 0x52)
     )
 
-    /// Light/dark-aware brand color (macOS 12 compatible).
+    /// Light/dark-aware brand color (macOS 12 and iOS 16 compatible).
     private static func dynamic(
         light: (UInt8, UInt8, UInt8),
         dark: (UInt8, UInt8, UInt8)
     ) -> Color {
+        #if canImport(AppKit)
         Color(nsColor: NSColor(name: nil) { appearance in
             let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
             let rgb = isDark ? dark : light
@@ -86,6 +92,18 @@ public enum RnpBrand {
                 alpha: 1
             )
         })
+        #else
+        Color(uiColor: UIColor { traits in
+            let isDark = traits.userInterfaceStyle == .dark
+            let rgb = isDark ? dark : light
+            return UIColor(
+                red: CGFloat(rgb.0) / 255,
+                green: CGFloat(rgb.1) / 255,
+                blue: CGFloat(rgb.2) / 255,
+                alpha: 1
+            )
+        })
+        #endif
     }
 }
 
@@ -196,7 +214,7 @@ public struct RnpKeyAvatar: View {
 
     public var body: some View {
         let gradientColors: [Color] = isDimmed
-            ? [Color(nsColor: .tertiaryLabelColor), Color(nsColor: .quaternaryLabelColor)]
+            ? [RnpSurface.tertiaryLabel, RnpSurface.quaternaryLabel]
             : [RnpBrand.primary, RnpBrand.primaryDeep]
         Image(systemName: hasSecret ? "key.fill" : "key")
             .font(.system(size: size * 0.44, weight: .semibold))
@@ -292,12 +310,12 @@ public struct RnpSearchField: View {
         .padding(.horizontal, RnpSpacing.xs)
         .padding(.vertical, RnpSpacing.xxs + 1)
         .background(
-            Color(nsColor: .controlBackgroundColor),
+            RnpSurface.controlBackground,
             in: RoundedRectangle(cornerRadius: RnpRadius.badge, style: .continuous)
         )
         .overlay(
             RoundedRectangle(cornerRadius: RnpRadius.badge, style: .continuous)
-                .strokeBorder(Color(nsColor: .separatorColor), lineWidth: 1)
+                .strokeBorder(RnpSurface.separator, lineWidth: 1)
         )
     }
 }

@@ -10,6 +10,46 @@ Built by `scripts/build-rnp-framework.sh` from:
 | Botan | 3.14.1 | `d1046b8f5b18b80197cd1d62cf66743edfc0a54ab91bf8e5d916a99212ffc5e0` | BSD-2-Clause | https://github.com/randombit/botan |
 | sexpp | `c641a2f36520bab783657a58650d9fda548b9dec` | N/A (git submodule) | BSD-2-Clause | https://github.com/rnpgp/sexpp |
 
+The same pinned rnp, Botan and sexpp refs are used for every platform slice;
+no extra runtime dependency is added for iOS.
+
+### Platforms and slices
+
+| Platform | xcframework slice | Architectures | Deployment target |
+|---|---|---|---|
+| macOS | `macos-arm64_x86_64` (or `macos-<arch>`) | `arm64`, `x86_64` (`ARCHS`) | `MACOS_DEPLOYMENT_TARGET` (default `12.0`) |
+| iOS device | `ios-arm64` | `arm64` (`IOS_ARCHS`) | `IOS_DEPLOYMENT_TARGET` (default `16.0`) |
+| iOS Simulator | `ios-arm64_x86_64-simulator` | `arm64`, `x86_64` (`IOS_SIM_ARCHS`) | `IOS_DEPLOYMENT_TARGET` (default `16.0`) |
+
+`PLATFORMS` (default `macos ios iossimulator`) selects which slice families
+the script builds; `PLATFORMS=macos` produces the previous macOS-only
+xcframework. The `USE_PREFIX` fast path is macOS-only.
+
+Each platform links its own static `librnp.a`, `libsexpp.a` and
+`libbotan-3.a` into an `RNPFramework.framework`:
+- macOS uses the versioned layout (`Versions/A/...`) with a universal
+  `arm64`/`x86_64` binary and minimum OS 12.0.
+- iOS device and Simulator use the flat framework layout with
+  `CFBundleSupportedPlatforms` set to `iPhoneOS` / `iPhoneSimulator`,
+  `DTPlatformName`, `DTSDKName` and `MinimumOSVersion`. The Simulator
+  framework is a universal `arm64`/`x86_64` binary produced with `lipo`.
+- `xcodebuild -create-xcframework` combines the three frameworks and writes
+  the xcframework `Info.plist` with `SupportedPlatform` (`macos` / `ios`)
+  and `SupportedPlatformVariant` (`simulator` for the Simulator slice); the
+  script asserts the resulting platform/architecture set and the exported
+  `rnp_*` symbols on every slice.
+
+Cross-compilation notes for iOS:
+- Botan is configured with `--os=ios --cpu=<arch>` and a compiler wrapper
+  passing `-target <arch>-apple-ios<deployment>[-simulator]` and
+  `-isysroot <iphoneos|iphonesimulator SDK>`; `--build-targets=static`.
+- librnp is configured with CMake's iOS toolchain (`CMAKE_SYSTEM_NAME=iOS`,
+  `CMAKE_OSX_ARCHITECTURES`, `CMAKE_OSX_SYSROOT=iphoneos|iphonesimulator`,
+  `CMAKE_OSX_DEPLOYMENT_TARGET`, `CMAKE_MACOSX_BUNDLE=OFF`) with
+  `BOTAN_ROOT_DIR` and the Botan install prefix added to
+  `CMAKE_FIND_ROOT_PATH`; `librnp` and `sexpp` are built and installed
+  (`--component development`), while zlib and bzip2 come from the iOS SDK.
+
 The rnp ref is the `rnpgp/rnp` release this package tracks (currently
 `v0.19.0-rc.1`; it moves to `v0.19.0` when the final release exists), set in
 `RNP_REF` in `scripts/build-rnp-framework.sh` and
@@ -55,7 +95,7 @@ headers out of the install prefix:
 
 ```
 WORK_DIR=<work dir> ./scripts/build-rnp-framework.sh
-cp <work dir>/install/rnp-arm64/include/rnp/*.h Sources/CRnp/rnp/
+cp <work dir>/install/rnp-macos-arm64/include/rnp/*.h Sources/CRnp/rnp/
 ```
 
 See [`docs/DEPENDENCIES.md`](../docs/DEPENDENCIES.md) for the dependency update policy, CVE response process, and review rules.

@@ -8,9 +8,13 @@
 //  highlight cards; steps crossfade with a subtle slide.
 //
 
-import AppKit
 import SwiftUI
 import MailSecurityEngine
+#if canImport(AppKit)
+import AppKit
+#elseif canImport(UIKit)
+import UIKit
+#endif
 
 /// First-launch onboarding sheet.
 ///
@@ -150,20 +154,27 @@ public struct OnboardingView: View {
 
     /// The app's icon, when available (in unit tests there is no app bundle
     /// icon, so the hero falls back to a symbol).
-    private var appIconImage: NSImage? {
+    private var appIconImage: RnpPlatformImage? {
+        #if canImport(AppKit)
         guard let icon = NSApplication.shared.applicationIconImage,
               !icon.representations.isEmpty
         else {
             return nil
         }
         return icon
+        #else
+        // iOS apps ship their icon in the asset catalog, which this package
+        // does not own; the host app can supply one. Fall back to the brand
+        // glyph otherwise.
+        return nil
+        #endif
     }
 
     private var welcomePage: some View {
         VStack(spacing: RnpSpacing.lg) {
             Spacer()
             if let icon = appIconImage {
-                Image(nsImage: icon)
+                Image(rnpImage: icon)
                     .resizable()
                     .frame(width: 88, height: 88)
                     .shadow(color: .black.opacity(0.18), radius: 6, y: 3)
@@ -418,7 +429,7 @@ private struct OnboardingOptionCard: View {
             .overlay(
                 RoundedRectangle(cornerRadius: RnpRadius.panel, style: .continuous)
                     .strokeBorder(
-                        isHovering ? Color.accentColor.opacity(0.5) : Color(nsColor: .separatorColor),
+                        isHovering ? Color.accentColor.opacity(0.5) : RnpSurface.separator,
                         lineWidth: 1
                     )
             )

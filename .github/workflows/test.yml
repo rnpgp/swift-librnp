@@ -52,21 +52,6 @@ jobs:
         xcodebuild -version
         swift --version
 
-    - name: Preflight — does the published framework ship iOS slices?
-      id: fw
-      if: matrix.destination == 'ios'
-      run: |
-        set -e
-        url='https://github.com/rnpgp/swift-librnp/releases/download/v0.4.0/RNPFramework.xcframework.zip'
-        tmp="$(mktemp -d)"
-        curl -fsSL -o "$tmp/fw.zip" "$url"
-        if unzip -l "$tmp/fw.zip" | grep -q 'ios-'; then
-          echo "ios_slices=yes" >> "$GITHUB_OUTPUT"
-        else
-          echo "ios_slices=no" >> "$GITHUB_OUTPUT"
-          echo "::notice::Published RNPFramework.xcframework carries no iOS slices (scripts/build-rnp-framework.sh is macOS-only), so the iOS destination leg is skipped until the framework ships them."
-        fi
-
     - name: Drop untrusted preinstalled taps
       if: matrix.destination == 'macos'
       run: brew untap aws/tap 2>/dev/null || true
@@ -108,6 +93,25 @@ jobs:
     - name: Checkout swift-rnp
       uses: actions/checkout@v7
 
+    - name: Preflight — does the published framework ship iOS slices?
+      id: fw
+      if: matrix.destination == 'ios'
+      run: |
+        set -e
+        url="$(grep -oE 'https://github\.com/rnpgp/swift-librnp/releases/download/[^"]+\.zip' Package.swift | head -n1)"
+        if [ -z "$url" ]; then
+          echo "ERROR: no RNPFramework binary target URL found in Package.swift" >&2
+          exit 1
+        fi
+        tmp="$(mktemp -d)"
+        curl -fsSL -o "$tmp/fw.zip" "$url"
+        if unzip -l "$tmp/fw.zip" | grep -qE 'ios-arm64'; then
+          echo "ios_slices=yes" >> "$GITHUB_OUTPUT"
+        else
+          echo "ios_slices=no" >> "$GITHUB_OUTPUT"
+          echo "::notice::Published RNPFramework.xcframework ($url) carries no iOS slices yet, so this matrix leg is skipped until a release ships them. The ios-simulator job builds and tests the local iOS slices."
+        fi
+
     # macOS destination: plain SwiftPM build + tests.
     - name: Build swift-rnp
       if: matrix.destination == 'macos'
@@ -132,7 +136,7 @@ jobs:
     # iOS destination: cross-compile through the RNPFramework binary target
     # and run the test bundles on an iOS simulator via xcodebuild. Gated on
     # the preflight above; activates automatically once the published
-    # xcframework includes ios-arm64 slices.
+    # xcframework includes iOS slices.
     - name: Run tests on the iOS simulator
       if: matrix.destination == 'ios' && steps.fw.outputs.ios_slices == 'yes'
       run: |
@@ -142,3 +146,79 @@ jobs:
           -scheme swift-librnp-Package \
           -destination 'platform=iOS Simulator,name=${{ matrix.swift.ios_sim }},OS=latest' \
           -derivedDataPath .build/derived
+
+  # Build the iOS slices from source once per run and exercise them without
+  # depending on a published release: generic iOS device build, generic iOS
+  # Simulator build/test preparation, and the RnpTests smoke suite on an
+  # available simulator device.
+  ios-simulator:
+    name: ios-simulator (iOS framework + build/test)
+    runs-on: macos-15
+    steps:
+    - name: Checkout swift-rnp
+      uses: actions/checkout@v7
+
+    - name: Show toolchain
+      run: |
+        xcodebuild -version
+        swift --version
+        xcrun --sdk iphoneos --show-sdk-version
+        xcrun --sdk iphonesimulator --show-sdk-version
+
+    - name: Drop untrusted preinstalled taps
+      run: brew untap aws/tap 2>/dev/null || true
+
+    - name: Install framework build tools
+      run: brew install cmake pkg-config
+
+    - name: Build iOS RNPFramework slices
+      run: ./scripts/build-rnp-framework.sh
+      env:
+        PLATFORMS: ios iossimulator
+
+    - name: Build package products for generic iOS device
+      run: |
+        set -eo pipefail
+        for scheme in Librnp MailSecurityEngine KeyLifecycle KeyServerClient \
+                      KeyStateStore TrustStore Autocrypt PostQuantum RnpMailUI MailSecurityUI; do
+          echo "=== Building ${scheme} for iOS device"
+          xcodebuild build \
+            -scheme "${scheme}" \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath .build/derived-ios-device \
+            CODE_SIGNING_ALLOWED=NO
+        done
+      env:
+        RNP_LOCAL_FRAMEWORK_PATH: Vendor/RNPFramework.xcframework
+
+    - name: Build package products for generic iOS Simulator
+      run: |
+        set -eo pipefail
+        for scheme in Librnp MailSecurityEngine KeyLifecycle KeyServerClient \
+                      KeyStateStore TrustStore Autocrypt PostQuantum RnpMailUI MailSecurityUI; do
+          echo "=== Building ${scheme} for iOS Simulator"
+          xcodebuild build \
+            -scheme "${scheme}" \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath .build/derived-ios-sim \
+            CODE_SIGNING_ALLOWED=NO
+        done
+      env:
+        RNP_LOCAL_FRAMEWORK_PATH: Vendor/RNPFramework.xcframework
+
+    - name: Run Librnp smoke tests on the iOS Simulator
+      run: |
+        set -euo pipefail
+        UDID="$(xcrun simctl list devices available | awk -F '[()]' '/iPhone/ {print $2; exit}')"
+        if [ -z "$UDID" ]; then
+          echo "::notice::No iPhone Simulator device is available on this runner; the generic iOS Simulator builds above still compiled every package product."
+          exit 0
+        fi
+        xcodebuild test \
+          -scheme swift-librnp-Package \
+          -destination "id=$UDID" \
+          -only-testing:RnpTests \
+          -derivedDataPath .build/derived-ios-sim-run \
+          CODE_SIGNING_ALLOWED=NO
+      env:
+        RNP_LOCAL_FRAMEWORK_PATH: Vendor/RNPFramework.xcframework

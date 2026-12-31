@@ -13,6 +13,7 @@
 //  set the environment variable `SNAPSHOT_STRICT=1`.
 //
 
+#if os(macOS)
 import AppKit
 import CryptoKit
 import XCTest
@@ -541,3 +542,4 @@ final class MailSecurityBannerSnapshotTests: XCTestCase {
         view.subviews + view.subviews.flatMap { allSubviews(of: $0) }
     }
 }
+#endif

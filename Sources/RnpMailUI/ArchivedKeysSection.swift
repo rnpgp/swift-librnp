@@ -78,7 +78,7 @@ public struct ArchivedKeysSection: View {
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, 8)
                     .padding(.vertical, 2)
-                    .background(Color(nsColor: .separatorColor), in: Capsule())
+                    .background(RnpSurface.separator, in: Capsule())
             }
         }
         .onAppear { viewModel.refresh() }

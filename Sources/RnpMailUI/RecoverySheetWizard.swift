@@ -186,12 +186,11 @@ public struct RecoverySheetWizard: View {
                 }
                 .frame(maxHeight: 240)
                 .padding(8)
-                .background(Color(nsColor: .textBackgroundColor))
+                .background(RnpSurface.textBackground)
                 .cornerRadius(8)
 
                 Button {
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(cert, forType: .string)
+                    RnpClipboard.copy(cert)
                 } label: {
                     Label("Copy to clipboard", systemImage: "doc.on.doc")
                 }
@@ -218,7 +217,7 @@ public struct RecoverySheetWizard: View {
                 }
                 .frame(maxHeight: 240)
                 .padding(8)
-                .background(Color(nsColor: .textBackgroundColor))
+                .background(RnpSurface.textBackground)
                 .cornerRadius(8)
             }
         }

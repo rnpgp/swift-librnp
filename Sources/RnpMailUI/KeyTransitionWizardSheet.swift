@@ -147,7 +147,7 @@ public struct KeyTransitionWizardSheet: View {
             Text("RSA-3072 (legacy compat)").tag(KeyAlgorithm.rsa)
             Text("Hybrid PQ (ML-DSA-65+ED25519)").tag(KeyAlgorithm.hybridPQ)
         }
-        .pickerStyle(.radioGroup)
+        .rnpRadioGroupPickerStyle()
     }
 
     @ViewBuilder
