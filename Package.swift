@@ -118,7 +118,7 @@ let package = Package(
         ),
         .testTarget(
             name: "KeyLifecycleTests",
-            dependencies: ["KeyLifecycle"]
+            dependencies: ["KeyLifecycle", "Librnp", "MailSecurityEngine"]
         ),
         .testTarget(
             name: "KeyServerClientTests",
