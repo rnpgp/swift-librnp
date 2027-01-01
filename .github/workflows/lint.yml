@@ -1,6 +1,6 @@
 name: lint
 
-# Stage 2 of the CI/CD SOTA upgrade (rnpgp/swift-librnp#31): swiftlint and
+# Stage 2 of the CI/CD upgrade (rnpgp/swift-librnp#31): swiftlint and
 # swift-format gates.
 #
 # Adoption is ratcheted, not big-bang: each tool's current violation count is
