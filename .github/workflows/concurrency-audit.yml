@@ -1,6 +1,6 @@
 name: concurrency-audit
 
-# Stage 3 of the CI/CD SOTA upgrade (rnpgp/swift-librnp#31): Swift 6 strict
+# Stage 3 of the CI/CD upgrade (rnpgp/swift-librnp#31): Swift 6 strict
 # concurrency adoption audit.
 #
 # The package still compiles in the Swift 5 language mode (swift-tools-version
