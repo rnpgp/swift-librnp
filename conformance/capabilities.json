@@ -1,0 +1,21 @@
+{
+  "binding": "swift-librnp",
+  "corpus_version": 1,
+  "runner": "Tests/ConformanceTests/ConformanceTests.swift",
+  "features": [
+    "crypto-refresh",
+    "pqc",
+    "aead",
+    "security-rules"
+  ],
+  "operations": {
+    "parse_certificate": true,
+    "verify_detached": true,
+    "sign_detached_roundtrip": true,
+    "encrypt_decrypt_roundtrip": true,
+    "decrypt": true,
+    "verify_receipt": true,
+    "policy_override": true
+  },
+  "notes": "Runs every v1 case through Librnp against the vendored RNPFramework; runtime probes skip cases requiring APIs the linked librnp lacks. The vendored RNPFramework v0.4.1 ships librnp 0.19.0-rc.1, which cannot verify Ed448 signatures or encrypt to X448 subkeys (rnp#2648/#2649, fixed in 0.19.0-rc.2), so the classical v6 cases skip until the framework is rebuilt from 0.19.0-rc.2 or newer."
+}

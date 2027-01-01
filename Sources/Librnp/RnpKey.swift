@@ -108,6 +108,15 @@ public final class RnpKey {
 
     // MARK: - Metadata
 
+    /// The key's OpenPGP format version (for example 4 or 6).
+    public var version: Int {
+        get throws {
+            var value: UInt32 = 0
+            try rnpCheck(rnp_key_get_version(handle, &value), operation: "key version")
+            return Int(value)
+        }
+    }
+
     /// The key's algorithm name, e.g. "RSA" or "ECDSA".
     public var algorithm: String {
         get throws {

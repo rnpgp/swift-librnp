@@ -198,6 +198,7 @@ final class RnpTests: XCTestCase {
         let key = try rnp.requireKey(Self.userid)
 
         XCTAssertEqual(try key.algorithm, "RSA")
+        XCTAssertEqual(try key.version, 4)
         XCTAssertEqual(try key.bits, 3072)
         XCTAssertNil(try key.curve)
         XCTAssertFalse(try key.isRevoked)
