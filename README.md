@@ -3,7 +3,9 @@
 Swift bindings for [librnp](https://github.com/rnpgp/rnp), the open-source OpenPGP library.
 Formerly published as `swift-rnp`; the package was renamed for the librnp 0.19.0 update.
 
-The package supports macOS 14+ and iOS 16+. The vendored `RNPFramework` binary carries
+The package supports macOS 14+ and iOS 16+.
+
+Documentation for the shared C library, command-line tools, task tutorials and other bindings is at the [RNP documentation hub](https://www.rnpgp.org/docs/). The vendored `RNPFramework` binary carries
 macOS, iOS device and iOS Simulator slices; see [Vendored framework](#vendored-framework).
 
 ## Targets
