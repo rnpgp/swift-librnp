@@ -19,13 +19,15 @@
 #include <rnp/rnp.h>
 #else
 /* Fall back to the vendored headers bundled next to this module map when
-   building from Xcode without pkg-config. rnp_ver.h needs assert.h for
-   static_assert, so it is included after the standard header. */
+   building from Xcode without pkg-config. */
 #include "rnp/rnp.h"
-#include "rnp/rnp_err.h"
+#endif
+/* The bundled headers live in this module, so include them directly to keep
+   the umbrella header complete and independent of the selected rnp.h path.
+   rnp_ver.h needs assert.h for static_assert. */
 #include "rnp/rnp_export.h"
+#include "rnp/rnp_err.h"
 #include <assert.h>
 #include "rnp/rnp_ver.h"
-#endif
 
 #endif /* SWIFT_RNP_CRNP_SHIM_H */

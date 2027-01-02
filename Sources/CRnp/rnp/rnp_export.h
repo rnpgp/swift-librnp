@@ -40,8 +40,12 @@
 #  endif
 #endif
 
+#ifndef RNP_EXPERIMENTAL_CRYPTO_REFRESH
 #define RNP_EXPERIMENTAL_CRYPTO_REFRESH
+#endif
 
+#ifndef RNP_EXPERIMENTAL_PQC
 #define RNP_EXPERIMENTAL_PQC
+#endif
 
 #endif /* RNP_EXPORT */
