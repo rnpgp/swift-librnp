@@ -110,6 +110,10 @@ let package = Package(
             dependencies: ["Librnp"]
         ),
         .testTarget(
+            name: "ConformanceTests",
+            dependencies: ["Librnp"]
+        ),
+        .testTarget(
             name: "MailSecurityEngineTests",
             dependencies: ["MailSecurityEngine"],
             resources: [
